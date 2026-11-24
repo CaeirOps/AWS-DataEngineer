@@ -16,7 +16,8 @@ Este arquivo reune, por enquanto, as funcoes puras e os modelos de dados
 (`Resource`, `Ledger`, `StepResult`, `Leftover`, `Deps`, `parse_module`,
 `format_cost_notice`, `compose_env`, `resolve_exit_code` e `format_leftovers`)
 e os clientes `PlatformApi` (API local da Plataforma) e `AwsAccount` (boto3), alem dos
-solvers das praticas (trilha CLI, em boto3): `Solver`, `SolverContext` e `build_solvers`.
+solvers das praticas (trilha CLI, em boto3): `Solver`, `SolverContext` e `build_solvers`,
+e o fluxo `run_e2e` e `main` (pre-condicoes, Aviso de custo, Plataforma isolada e deploy).
 
 Compativel com Python 3.9. Nenhuma mensagem pode conter credenciais.
 """
@@ -25,6 +26,10 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,6 +43,16 @@ EXIT_PRECONDITION = 3
 EXIT_LEFTOVERS = 4
 EXIT_NOT_CONFIRMED = 5
 EXIT_INTERRUPTED = 130
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _ensure_repo_on_path() -> None:
+    """Permite importar `app`, `start` e `host_credentials` quando o script roda de `scripts/`."""
+    root = str(REPO_ROOT)
+    if root not in sys.path:
+        sys.path.insert(0, root)
+
 
 E2E_PORT = 5052
 E2E_PROJECT = "workshop-e2e"
@@ -129,6 +144,7 @@ class Deps:
     solvers: Optional[Mapping[str, Any]] = None
     clock: Optional[Callable[[], float]] = None
     sleep: Optional[Callable[[float], None]] = None
+    env: Optional[Mapping[str, str]] = None
 
 
 # ---------------------------------------------------------------------------
@@ -164,6 +180,7 @@ def parse_module(arg: Optional[str]) -> str:
 
 def cost_notice_for(lab_id: str, labs_dir: Optional[str] = None) -> Dict[str, Any]:
     """Le o `cost_notice` do modulo pela mesma fonte da Plataforma (`LabCatalog`)."""
+    _ensure_repo_on_path()
     from app.lab_catalog import LabCatalog
 
     lab = LabCatalog(labs_dir).get_lab(lab_id)
@@ -1220,3 +1237,376 @@ def build_solvers(lab_id: str) -> Dict[str, Solver]:
     O `step-15` do Modulo 01 nao esta no mapa (pratica opcional, fora do e2e).
     """
     return {s.step_id: s for s in _SOLVERS_BY_LAB.get(lab_id, ())}
+
+
+# ---------------------------------------------------------------------------
+# Orquestracao: pre-condicoes, Aviso de custo, Plataforma isolada e deploy
+# ---------------------------------------------------------------------------
+
+USAGE = "Uso: .venv/bin/python scripts/e2e_modulo.py 01|02"
+CONFIRM_ANSWER = "sim"
+DEPLOY_POLL_SECONDS = 10
+DEPLOY_TIMEOUT_SECONDS = 20 * 60
+DOCKER_TIMEOUT_SECONDS = 30
+COMPOSE_DOWN_TIMEOUT_SECONDS = 300
+CREDENTIALS_HINT = (
+    "Use credenciais temporarias: AWS IAM Identity Center (SSO), com "
+    "`aws sso login --profile <profile>`, ou `aws login`."
+)
+
+
+@dataclass
+class E2EContext:
+    """Estado compartilhado entre as etapas de `run_e2e` (usado tambem pelas tasks seguintes)."""
+
+    lab_id: str
+    deps: Deps
+    ledger: Ledger
+    account_id: str = ""
+    region: str = ""
+
+    def say(self, text: str) -> None:
+        _say(self.deps, text)
+
+    def sleep(self, seconds: float) -> None:
+        (self.deps.sleep or time.sleep)(seconds)
+
+    def now(self) -> float:
+        return (self.deps.clock or time.monotonic)()
+
+
+def _say(deps: Deps, text: str) -> None:
+    """Imprime `text` com os valores de credenciais do ambiente mascarados."""
+    text = mask_credentials(text, deps.env or {})
+    if deps.out is not None:
+        deps.out(text)
+    else:
+        print(text, flush=True)
+
+
+def _profile_of(env: Mapping[str, str]) -> str:
+    return (env.get("AWS_PROFILE") or "").strip() or "default"
+
+
+def check_preconditions(ctx: E2EContext) -> int:
+    """Pre-condicoes sem efeito (nada e criado). Devolve 0 ou `EXIT_PRECONDITION`."""
+    deps = ctx.deps
+    env = deps.env or {}
+    profile = _profile_of(env)
+
+    if deps.check_port is not None and not deps.check_port(E2E_PORT):
+        ctx.say(
+            "Erro: a porta %d esta ocupada. Libere a porta (o e2e usa uma porta propria, "
+            "diferente da Plataforma que voce usa no dia a dia) e tente de novo." % E2E_PORT
+        )
+        return EXIT_PRECONDITION
+
+    if deps.export_credentials is not None:
+        try:
+            deps.export_credentials(profile)
+        except Exception as exc:  # noqa: BLE001 - qualquer falha de credencial e pre-condicao
+            ctx.say("Erro: %s" % sanitize(exc))
+            ctx.say(CREDENTIALS_HINT.replace("<profile>", profile))
+            return EXIT_PRECONDITION
+
+    if deps.docker_available is not None and not deps.docker_available():
+        ctx.say(
+            "Erro: o Docker nao esta disponivel. Abra o Docker Desktop (ou inicie o daemon) "
+            "e rode `python check_requirements.py`."
+        )
+        return EXIT_PRECONDITION
+
+    ctx.region = (env.get("AWS_DEFAULT_REGION") or "").strip() or "us-east-1"
+    if deps.caller_identity is not None:
+        try:
+            ctx.account_id = str(deps.caller_identity())
+        except Exception as exc:  # noqa: BLE001
+            ctx.say("Erro ao identificar a conta AWS: %s" % sanitize(exc))
+            ctx.say(CREDENTIALS_HINT.replace("<profile>", profile))
+            return EXIT_PRECONDITION
+
+    # So conta, Region e profile. Nenhum valor de credencial.
+    ctx.say(
+        "Conta: %s | Region: %s | Profile: %s"
+        % (sanitize(ctx.account_id or "?"), sanitize(ctx.region), sanitize(profile))
+    )
+    return 0
+
+
+def confirm_cost(ctx: E2EContext) -> bool:
+    """Mostra o Aviso de custo e so aceita a resposta `sim`. EOF e resposta vazia recusam."""
+    ctx.say(format_cost_notice(cost_notice_for(ctx.lab_id)))
+    try:
+        answer = (ctx.deps.ask or input)('Digite "sim" para continuar: ')
+    except EOFError:
+        answer = ""
+    return str(answer).strip().lower() == CONFIRM_ANSWER
+
+
+def check_ownership(ctx: E2EContext) -> bool:
+    """Recusa a execucao se a conta ja tem os nomes que a pratica cria. Nada e apagado."""
+    found = list(ctx.deps.aws.preexisting(ctx.lab_id))
+    if not found:
+        return True
+    ctx.say(
+        "Erro: a conta ja tem recursos com os nomes que este modulo usa. O e2e nao apaga "
+        "o que nao criou. Remova-os (ou use outra conta) e rode de novo:"
+    )
+    for res in found:
+        ctx.say("- %s: %s" % (sanitize(res.kind), sanitize(res.ident)))
+        ctx.say("    remocao manual: %s" % _removal_command(res, sanitize(ctx.account_id or "<conta>")))
+    return False
+
+
+def deploy_and_wait(ctx: E2EContext) -> "tuple[bool, str]":
+    """Faz o deploy pela API e espera `CREATE_COMPLETE`. Devolve (ok, motivo)."""
+    api = ctx.deps.api
+    api.deploy(ctx.lab_id)
+    deadline = ctx.now() + DEPLOY_TIMEOUT_SECONDS
+    while True:
+        info = api.stack_status(ctx.lab_id)
+        if info is None:
+            return False, "a stack nao existe depois do deploy"
+        status = str(info.get("status") or "")
+        if status == "CREATE_COMPLETE":
+            return True, ""
+        if status != "CREATE_IN_PROGRESS":
+            reason = str(info.get("status_reason") or "").strip()
+            return False, "stack em %s%s" % (sanitize(status), ": " + sanitize(reason) if reason else "")
+        if ctx.now() >= deadline:
+            return False, "o deploy excedeu %d minutos" % (DEPLOY_TIMEOUT_SECONDS // 60)
+        ctx.sleep(DEPLOY_POLL_SECONDS)
+
+
+def run_steps(ctx: E2EContext) -> List[StepResult]:
+    """Laco de validacao antes e depois de cada pratica (task 5.5, ainda nao implementado)."""
+    raise NotImplementedError("laco de validacao antes e depois (task 5.5)")
+
+
+def teardown_and_check(ctx: E2EContext) -> List[Leftover]:
+    """Teardown e conferencia de Sobras (task 5.6, ainda nao implementado).
+
+    Enquanto nao existir, falha fechada: informa a stack como Sobra nao verificada,
+    para o codigo de saida ser 4 e o executor remover a stack manualmente.
+    """
+    stack = Resource("stack", "workshop-%s" % ctx.lab_id, ctx.region)
+    ctx.say("Teardown automatico ainda nao implementado: confira e remova a stack manualmente.")
+    return [Leftover(stack, verified=False)]
+
+
+def run_e2e(lab_id: str, deps: Deps) -> int:
+    """Fluxo completo do e2e de um modulo. Devolve o codigo de saida."""
+    try:
+        return _run_e2e(lab_id, deps)
+    except KeyboardInterrupt:
+        # So chega aqui se a interrupcao ocorreu antes de existir algo a limpar.
+        _say(deps, "Interrompido.")
+        return EXIT_INTERRUPTED
+
+
+def _run_e2e(lab_id: str, deps: Deps) -> int:
+    ctx = E2EContext(lab_id=lab_id, deps=deps, ledger=Ledger())
+
+    code = check_preconditions(ctx)
+    if code:
+        return code
+    if not confirm_cost(ctx):
+        ctx.say("Execucao cancelada: o Aviso de custo nao foi confirmado. Nada foi criado.")
+        return EXIT_NOT_CONFIRMED
+
+    results: List[StepResult] = []
+    leftovers: List[Leftover] = []
+    deploy_ok = False
+    interrupted = False
+    platform_attempted = False
+    try:
+        platform_attempted = True
+        try:
+            up = deps.platform_up()
+        except Exception as exc:  # noqa: BLE001
+            ctx.say("Erro ao subir a Plataforma isolada: %s" % sanitize(exc))
+            return EXIT_PRECONDITION
+        if not up:
+            ctx.say("Erro: a Plataforma isolada nao subiu (projeto %s, porta %d)." % (E2E_PROJECT, E2E_PORT))
+            return EXIT_PRECONDITION
+
+        try:
+            owned = check_ownership(ctx)
+        except Exception as exc:  # noqa: BLE001
+            ctx.say("Erro ao conferir a conta: %s" % sanitize(exc))
+            return EXIT_PRECONDITION
+        if not owned:
+            return EXIT_PRECONDITION
+
+        try:
+            ctx.say("Fazendo o deploy da stack workshop-%s ..." % lab_id)
+            deploy_ok, reason = deploy_and_wait(ctx)
+            if not deploy_ok:
+                ctx.say("Falha no deploy: %s" % reason)
+            else:
+                results = list(run_steps(ctx))
+        except KeyboardInterrupt:
+            interrupted = True
+            ctx.say("Interrompido. Fazendo o Teardown.")
+        except Exception as exc:  # noqa: BLE001 - a falha entra no relatorio
+            msg = mask_credentials(sanitize("%s: %s" % (type(exc).__name__, exc)), deps.env or {})
+            ctx.say("Erro: %s" % msg)
+            results.append(StepResult("e2e", False, msg))
+        finally:
+            leftovers = teardown_and_check(ctx)
+    finally:
+        if platform_attempted:
+            deps.platform_down()
+
+    return resolve_exit_code(deploy_ok, results, leftovers, interrupted)
+
+
+# ---------------------------------------------------------------------------
+# Plataforma isolada (projeto Compose proprio) e dependencias reais
+# ---------------------------------------------------------------------------
+
+
+class IsolatedPlatform:
+    """Sobe e derruba a Plataforma do e2e: porta 5052, projeto `workshop-e2e`,
+    progresso em diretorio temporario. Usa `start.main` sem abrir o navegador."""
+
+    def __init__(self, env: Mapping[str, str], start_module: Any = None, run: Any = None):
+        self.env = dict(env)
+        self._start = start_module
+        self._run_fn = run or self._run
+        self.tmpdir: Optional[Path] = None
+        self.compose_environment: Dict[str, str] = compose_env(self.env)
+
+    @staticmethod
+    def _run(cmd: List[str], timeout: int = 1800, env: Optional[Dict[str, str]] = None):
+        proc = subprocess.run(
+            cmd,
+            env=env,
+            cwd=str(REPO_ROOT),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            timeout=timeout,
+        )
+        return proc.returncode, proc.stdout, proc.stderr
+
+    def up(self) -> bool:
+        if self._start is None:
+            _ensure_repo_on_path()
+            import start as start_module
+
+            self._start = start_module
+        self.tmpdir = Path(tempfile.mkdtemp(prefix="workshop-e2e-"))
+        progress = self.tmpdir / "progress"
+        progress.mkdir()
+        override = self.tmpdir / "compose.override.yml"
+        override.write_text(progress_override_text(progress), encoding="utf-8")
+        self.compose_environment = compose_env(self.env, override)
+
+        def run(cmd: List[str], timeout: int = 1800, env: Optional[Dict[str, str]] = None):
+            return self._run_fn(cmd, timeout=timeout, env=env or self.compose_environment)
+
+        code = self._start.main(
+            env=self.compose_environment,
+            run=run,
+            browser_open=lambda _url: None,
+            argv=[],
+            out=sys.stdout,
+            progress_dir=progress,
+        )
+        return code == 0
+
+    def down(self) -> bool:
+        """`compose down` do projeto isolado (com `stop` e `rm -f` de reserva) e limpeza do temporario."""
+        ok = self._compose(["down", "--remove-orphans"])
+        if not ok:
+            ok = self._compose(["stop"]) and self._compose(["rm", "-f"])
+            if not ok:
+                print(
+                    "Aviso: nao foi possivel remover os containers. Remova o projeto Compose "
+                    "'%s' manualmente." % E2E_PROJECT,
+                    flush=True,
+                )
+        if self.tmpdir is not None:
+            shutil.rmtree(str(self.tmpdir), ignore_errors=True)
+            self.tmpdir = None
+        return ok
+
+    def _compose(self, args: List[str]) -> bool:
+        cmd = ["docker", "compose", "-p", E2E_PROJECT] + args
+        try:
+            code, _out, _err = self._run_fn(
+                cmd, timeout=COMPOSE_DOWN_TIMEOUT_SECONDS, env=self.compose_environment
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return code == 0
+
+
+def docker_is_available() -> bool:
+    try:
+        proc = subprocess.run(
+            ["docker", "info"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=DOCKER_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode == 0
+
+
+def build_deps(lab_id: str, env: Mapping[str, str]) -> Deps:
+    """Dependencias reais (Docker, boto3, API local). Usado so por `main`."""
+    _ensure_repo_on_path()
+    import host_credentials
+    import start
+
+    aws = AwsAccount(env=env)
+    platform = IsolatedPlatform(env)
+
+    def ask(prompt: str) -> str:
+        try:
+            return input(prompt)
+        except EOFError:
+            return ""
+
+    return Deps(
+        out=lambda text: print(text, flush=True),
+        ask=ask,
+        check_port=lambda port: start.default_port_checker(port) is None,
+        export_credentials=host_credentials.export_credentials,
+        docker_available=docker_is_available,
+        caller_identity=aws.account_id,
+        platform_up=platform.up,
+        platform_down=platform.down,
+        api=PlatformApi(E2E_PORT, env=env),
+        aws=aws,
+        solvers=build_solvers(lab_id),
+        clock=time.monotonic,
+        sleep=time.sleep,
+        env=env,
+    )
+
+
+def main(
+    argv: Optional[List[str]] = None,
+    deps: Optional[Deps] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> int:
+    """Ponto de entrada. Argumento invalido sai com 2 antes de qualquer chamada externa."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    lab_id = parse_module(args[0]) if len(args) == 1 else ""
+    if not lab_id:
+        print("%s\nModulos aceitos: 01 e 02 (um por execucao)." % USAGE, file=sys.stderr)
+        return EXIT_USAGE
+    environment = os.environ if env is None else env
+    if deps is None:
+        deps = build_deps(lab_id, environment)
+    elif deps.env is None:
+        deps.env = environment
+    return run_e2e(lab_id, deps)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
