@@ -193,6 +193,10 @@ Imagens só aparecem se forem locais: `![Fluxo do pipeline](assets/pipeline.svg)
 - `single`: exatamente 4 alternativas e 1 correta.
 - `multiple`: 5 ou mais alternativas e 2 ou mais corretas. O enunciado diz quantas marcar.
 - Toda alternativa tem `explanation`, inclusive as erradas.
+- Cada `explanation` começa com `Correta.` quando a alternativa está em `correct` e com `Incorreta.` quando não está. Em seguida, explique o motivo. Exemplo: `"Correta. O particionamento por data reduz a quantidade de dados lidos."`.
+- Não cite a posição de outra alternativa na explicação ("a anterior", "acima", "alternativa B"), porque a ordem das alternativas pode mudar.
+- Distribua as respostas corretas entre as posições. Em cada posição (1, 2, 3 e assim por diante), no máximo 40% das questões do módulo podem ter ali uma alternativa correta. Nas questões `multiple`, conta cada posição que contém uma alternativa correta.
+- O lint de conteúdo confere essas regras. A regra `QUIZ-EXPLICACAO` registra uma Violação, com o Módulo, a questão e a Alternativa, quando a marca da explicação não bate com `correct`. A regra `QUIZ-VIES` registra a Violação quando uma posição passa de 40%.
 - Os ids de questão são únicos no módulo, porque o Simulado usa `lab-NN/qid`.
 - `domain` e `skills` alimentam o Simulado e a Matriz de cobertura.
 
