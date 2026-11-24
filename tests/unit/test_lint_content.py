@@ -229,3 +229,14 @@ def test_linha_de_violacao_nao_comeca_com_comando_de_workflow():
     linha = violation.format()
     assert not linha.startswith("::")
     assert "\n" not in linha
+
+
+# ---- lint bloqueante sobre os labs/ reais (Requirements 3.1 a 3.3, 5.5, 6.3) --
+def test_labs_reais_nao_tem_violacao_de_lint():
+    """Roda o lint nos Módulos 00, 01 e 02 reais; no CI entra no job `tests`.
+
+    Falha com a lista formatada de Violações (inclui QUIZ-EXPLICACAO e QUIZ-VIES).
+    Não usa AWS nem rede.
+    """
+    violations = lint.lint_all(ROOT / "labs", lint.TARGET_MODULES)
+    assert not violations, "Violações de conteúdo:\n" + "\n".join(v.format() for v in violations)
