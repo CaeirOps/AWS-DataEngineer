@@ -18,7 +18,8 @@ Este arquivo reune, por enquanto, as funcoes puras e os modelos de dados
 e os clientes `PlatformApi` (API local da Plataforma) e `AwsAccount` (boto3), alem dos
 solvers das praticas (trilha CLI, em boto3): `Solver`, `SolverContext` e `build_solvers`,
 e o fluxo `run_e2e` e `main` (pre-condicoes, Aviso de custo, Plataforma isolada e deploy)
-e o laco `run_steps` (validacao antes da acao, erro de proposito, acao e validacao depois).
+e o laco `run_steps` (validacao antes da acao, erro de proposito, acao e validacao depois),
+alem do Teardown, da conferencia de Sobras, do relatorio e dos codigos de saida.
 
 Compativel com Python 3.9. Nenhuma mensagem pode conter credenciais.
 """
@@ -28,6 +29,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -140,6 +142,7 @@ class Deps:
     caller_identity: Optional[Callable[[], Any]] = None
     platform_up: Optional[Callable[..., Any]] = None
     platform_down: Optional[Callable[[], Any]] = None
+    platform_refresh: Optional[Callable[[], Any]] = None
     api: Any = None
     aws: Any = None
     solvers: Optional[Mapping[str, Any]] = None
@@ -1265,6 +1268,7 @@ class E2EContext:
     ledger: Ledger
     account_id: str = ""
     region: str = ""
+    teardown_ok: Optional[bool] = None
 
     def say(self, text: str) -> None:
         _say(self.deps, text)
@@ -1457,20 +1461,29 @@ def run_step(ctx: E2EContext, step_id: str, solver: Any) -> StepResult:
     return StepResult(step_id, True, "")
 
 
-def run_steps(ctx: E2EContext) -> List[StepResult]:
+def run_steps(ctx: E2EContext, results: Optional[List[StepResult]] = None) -> List[StepResult]:
     """Laco de validacao antes e depois de cada pratica, na ordem do `metadata.json`.
 
     Origem da exigencia: ADR-0011 e item 2 da issue #24. O primeiro step com falha
     interrompe os seguintes, porque os steps do Modulo 02 dependem uns dos outros.
+
+    Cada resultado entra em `results` (quando informado) assim que o step termina, para o
+    relatorio nao perder os steps ja feitos se uma excecao ou o Ctrl+C interromper o laco.
+    O step interrompido por Ctrl+C entra como falho e a interrupcao continua subindo.
     """
     solvers = ctx.deps.solvers if ctx.deps.solvers is not None else build_solvers(ctx.lab_id)
-    results: List[StepResult] = []
+    if results is None:
+        results = []
     for step_id in task_step_ids(ctx.lab_id):
         solver = solvers.get(step_id)
-        if solver is None:
-            result = StepResult(step_id, False, "sem solver para este step")
-        else:
-            result = run_step(ctx, step_id, solver)
+        try:
+            if solver is None:
+                result = StepResult(step_id, False, "sem solver para este step")
+            else:
+                result = run_step(ctx, step_id, solver)
+        except KeyboardInterrupt:
+            results.append(StepResult(step_id, False, "interrompido por Ctrl+C"))
+            raise
         results.append(result)
         if result.passed:
             ctx.say("%s  passou" % step_id)
@@ -1480,15 +1493,242 @@ def run_steps(ctx: E2EContext) -> List[StepResult]:
     return results
 
 
-def teardown_and_check(ctx: E2EContext) -> List[Leftover]:
-    """Teardown e conferencia de Sobras (task 5.6, ainda nao implementado).
+# ---------------------------------------------------------------------------
+# Teardown, conferencia de Sobras e relatorio
+# ---------------------------------------------------------------------------
 
-    Enquanto nao existir, falha fechada: informa a stack como Sobra nao verificada,
-    para o codigo de saida ser 4 e o executor remover a stack manualmente.
+TEARDOWN_POLL_SECONDS = 10
+TEARDOWN_TIMEOUT_SECONDS = 30 * 60
+CHECK_POLL_SECONDS = 5
+CHECK_TIMEOUT_SECONDS = 60
+SESSION_MIN_SECONDS = 600
+TEARDOWN_WARNING = (
+    "Teardown em andamento, aguarde. Interromper agora pode deixar recursos na conta."
+)
+RESIDUAL_LOG_NOTE = (
+    "Residual documentado: o grupo de logs %s permanece (so os streams %s* "
+    "sao conferidos)." % (GLUE_CRAWLER_LOG_GROUP, LOG_STREAM_PREFIX)
+)
+
+
+class _IgnoreSigint:
+    """Ignora Ctrl+C (com aviso) enquanto o Teardown e a conferencia rodam.
+
+    So instala o tratador na thread principal; fora dela nao faz nada. Restaura o
+    tratador anterior ao sair.
     """
+
+    def __init__(self, ctx: E2EContext):
+        self._ctx = ctx
+        self._previous: Any = None
+        self._installed = False
+
+    def __enter__(self) -> "_IgnoreSigint":
+        def handler(_signum: int, _frame: Any) -> None:
+            self._ctx.say("Ctrl+C ignorado. " + TEARDOWN_WARNING)
+
+        try:
+            self._previous = signal.signal(signal.SIGINT, handler)
+            self._installed = True
+        except (ValueError, OSError):  # fora da thread principal
+            self._installed = False
+        return self
+
+    def __exit__(self, *_exc: Any) -> None:
+        if self._installed:
+            try:
+                signal.signal(signal.SIGINT, self._previous)
+            except (ValueError, OSError, TypeError):
+                pass
+
+
+def _guarded(ctx: E2EContext, label: str, fn: Callable[[], Any], default: Any = None) -> Any:
+    """Roda uma etapa de limpeza. Falha e `KeyboardInterrupt` viram aviso e a limpeza segue."""
+    env = ctx.deps.env or {}
+    try:
+        return fn()
+    except KeyboardInterrupt:
+        ctx.say("Aviso: Ctrl+C ignorado durante %s. %s" % (label, TEARDOWN_WARNING))
+    except Exception as exc:  # noqa: BLE001 - a limpeza continua nas etapas seguintes
+        ctx.say("Aviso: falha em %s: %s" % (label, _fail_text(exc, env)))
+    return default
+
+
+def _refresh_session_if_needed(ctx: E2EContext) -> None:
+    """`start.py --refresh` quando a sessao da Plataforma esta expirada ou perto do fim."""
+    needs = False
+    try:
+        info = ctx.deps.api.session()
+        status = str(info.get("status") or "")
+        remaining = int(info.get("seconds_remaining") or 0)
+        needs = status in ("expired", "expiring") or remaining < SESSION_MIN_SECONDS
+    except Exception:  # noqa: BLE001 - sem estado da sessao, renova por precaucao
+        needs = True
+    if not needs:
+        return
+    refresh = ctx.deps.platform_refresh
+    if refresh is None:
+        ctx.say("Aviso: a sessao da Plataforma esta perto do fim e nao ha como renova-la aqui.")
+        return
+    ctx.say("Sessao perto do fim: renovando as credenciais da Plataforma (start.py --refresh).")
+    if not refresh():
+        ctx.say("Aviso: nao foi possivel renovar as credenciais da Plataforma.")
+
+
+def _wait_stack_gone(ctx: E2EContext) -> str:
+    """Espera a stack sumir. Devolve `gone`, `failed` (DELETE_FAILED) ou `timeout`."""
+    api = ctx.deps.api
+    deadline = ctx.now() + TEARDOWN_TIMEOUT_SECONDS
+    while True:
+        info = api.stack_status(ctx.lab_id)
+        if info is None:
+            return "gone"
+        status = str(info.get("status") or "")
+        if status == "DELETE_COMPLETE":
+            return "gone"
+        if status == "DELETE_FAILED":
+            return "failed"
+        if ctx.now() >= deadline:
+            return "timeout"
+        ctx.sleep(TEARDOWN_POLL_SECONDS)
+
+
+def _run_teardown(ctx: E2EContext) -> bool:
+    """Teardown pela API da Plataforma, com uma repeticao em `DELETE_FAILED`."""
+    api = ctx.deps.api
+    try:
+        api.teardown(ctx.lab_id)
+    except PlatformApiError as exc:
+        if exc.status == 404:
+            return True  # a stack nao existe: nada a remover
+        raise
+    outcome = _wait_stack_gone(ctx)
+    if outcome == "failed":
+        ctx.say("Teardown terminou em DELETE_FAILED. Repetindo uma vez.")
+        api.teardown(ctx.lab_id)
+        ctx.sleep(TEARDOWN_POLL_SECONDS)
+        outcome = _wait_stack_gone(ctx)
+    if outcome == "timeout":
+        ctx.say("Aviso: o Teardown excedeu %d minutos." % (TEARDOWN_TIMEOUT_SECONDS // 60))
+    elif outcome == "failed":
+        ctx.say("Aviso: o Teardown terminou em DELETE_FAILED de novo.")
+    return outcome == "gone"
+
+
+def _clean_ledger(ctx: E2EContext) -> None:
+    """Remove direto so o que o Ledger registra (criado pela execucao, fora da stack)."""
+    aws = ctx.deps.aws
+    for item in list(ctx.ledger):
+        try:
+            if aws.exists(item):
+                aws.delete(item, ctx.ledger)
+        except UnverifiableKind:
+            ctx.say("Aviso: sem verificador para %s." % sanitize(item.kind))
+        except KeyboardInterrupt:
+            ctx.say("Aviso: Ctrl+C ignorado durante a limpeza do Ledger. " + TEARDOWN_WARNING)
+        except Exception as exc:  # noqa: BLE001 - a conferencia reporta o que sobrar
+            ctx.say(
+                "Aviso: nao foi possivel remover %s %s: %s"
+                % (sanitize(item.kind), sanitize(item.ident), _fail_text(exc, ctx.deps.env or {}))
+            )
+
+
+def _check_leftovers(ctx: E2EContext, snapshot: List[Resource]) -> List[Leftover]:
+    """Confere snapshot da stack + Ledger + a propria stack, com repeticao por ate 60 s."""
+    aws = ctx.deps.aws
     stack = Resource("stack", "workshop-%s" % ctx.lab_id, ctx.region)
-    ctx.say("Teardown automatico ainda nao implementado: confira e remova a stack manualmente.")
-    return [Leftover(stack, verified=False)]
+    targets: List[Resource] = []
+    for item in list(snapshot) + list(ctx.ledger) + [stack]:
+        if item not in targets:
+            targets.append(item)
+
+    unverified: List[Resource] = []
+    pending: List[Resource] = []
+    for item in targets:
+        if item.kind not in _VERIFIED_KINDS:
+            unverified.append(item)
+        else:
+            pending.append(item)
+
+    still_there: Dict[Resource, bool] = {}
+    deadline = ctx.now() + CHECK_TIMEOUT_SECONDS
+    while pending:
+        remaining: List[Resource] = []
+        for item in pending:
+            try:
+                if aws.exists(item):
+                    still_there[item] = True
+                    remaining.append(item)
+                else:
+                    still_there.pop(item, None)
+            except UnverifiableKind:
+                unverified.append(item)
+            except Exception:  # noqa: BLE001 - nao conseguir conferir conta como Sobra nao verificada
+                still_there[item] = False
+                remaining.append(item)
+        pending = remaining
+        if not pending or ctx.now() >= deadline:
+            break
+        ctx.sleep(CHECK_POLL_SECONDS)
+
+    leftovers = [Leftover(item, verified=True) for item in pending if still_there.get(item)]
+    leftovers += [Leftover(item, verified=False) for item in pending if not still_there.get(item)]
+    leftovers += [Leftover(item, verified=False) for item in unverified]
+    return leftovers
+
+
+def teardown_and_check(ctx: E2EContext) -> List[Leftover]:
+    """Teardown pela API, limpeza do Ledger e conferencia de Sobras (Requirements 10.1 a 10.7).
+
+    Roda uma vez, no `finally`, mesmo depois de falha ou Ctrl+C. Ctrl+C durante esta
+    funcao e ignorado com aviso. Falha de uma etapa nao impede as seguintes: o que nao
+    puder ser removido ou conferido aparece como Sobra.
+    """
+    aws = ctx.deps.aws
+    ctx.say(TEARDOWN_WARNING)
+    with _IgnoreSigint(ctx):
+        snapshot = _guarded(
+            ctx, "o snapshot da stack", lambda: list(aws.stack_resources(ctx.lab_id)), []
+        )
+        _guarded(ctx, "a renovacao da sessao", lambda: _refresh_session_if_needed(ctx))
+        ctx.teardown_ok = bool(
+            _guarded(ctx, "o Teardown", lambda: _run_teardown(ctx), False)
+        )
+        _clean_ledger(ctx)
+        found = _guarded(ctx, "a conferencia de Sobras", lambda: _check_leftovers(ctx, snapshot))
+        if found is None:
+            # Conferencia interrompida ou quebrada: falha fechada.
+            found = [Leftover(Resource("stack", "workshop-%s" % ctx.lab_id, ctx.region), False)]
+    if any(item.kind == "log-streams" for item in ctx.ledger):
+        ctx.say(RESIDUAL_LOG_NOTE)
+    return found
+
+
+def format_report(
+    results: Iterable[StepResult],
+    teardown_ok: Optional[bool],
+    leftovers: Iterable[Leftover],
+    code: int,
+    account_id: str = "<conta>",
+) -> str:
+    """Relatorio final: um linha por step, Teardown, Sobras (ou confirmacao) e codigo de saida."""
+    lines = ["Relatorio do e2e:"]
+    steps = list(results)
+    if not steps:
+        lines.append("  Nenhum step executado.")
+    for item in steps:
+        if item.passed:
+            lines.append("  %s  passou" % sanitize(item.step_id))
+        else:
+            detail = ": %s" % sanitize(item.message) if item.message else ""
+            lines.append("  %s  falhou%s" % (sanitize(item.step_id), detail))
+    if teardown_ok is None:
+        lines.append("Teardown: nao executado.")
+    else:
+        lines.append("Teardown: %s." % ("concluido" if teardown_ok else "nao concluido"))
+    lines.append(format_leftovers(leftovers, account_id))
+    lines.append("Codigo de saida: %d" % code)
+    return "\n".join(lines)
 
 
 def run_e2e(lab_id: str, deps: Deps) -> int:
@@ -1541,7 +1781,7 @@ def _run_e2e(lab_id: str, deps: Deps) -> int:
             if not deploy_ok:
                 ctx.say("Falha no deploy: %s" % reason)
             else:
-                results = list(run_steps(ctx))
+                run_steps(ctx, results)
         except KeyboardInterrupt:
             interrupted = True
             ctx.say("Interrompido. Fazendo o Teardown.")
@@ -1550,12 +1790,28 @@ def _run_e2e(lab_id: str, deps: Deps) -> int:
             ctx.say("Erro: %s" % msg)
             results.append(StepResult("e2e", False, msg))
         finally:
-            leftovers = teardown_and_check(ctx)
+            leftovers = _teardown_safely(ctx)
     finally:
-        if platform_attempted:
-            deps.platform_down()
+        if platform_attempted and deps.platform_down is not None:
+            try:
+                deps.platform_down()
+            except KeyboardInterrupt:
+                ctx.say("Aviso: Ctrl+C ignorado ao derrubar a Plataforma isolada.")
+            except Exception as exc:  # noqa: BLE001
+                ctx.say("Aviso: falha ao derrubar a Plataforma isolada: %s" % sanitize(exc))
 
-    return resolve_exit_code(deploy_ok, results, leftovers, interrupted)
+    code = resolve_exit_code(deploy_ok, results, leftovers, interrupted)
+    ctx.say(format_report(results, ctx.teardown_ok, leftovers, code, ctx.account_id or "<conta>"))
+    return code
+
+
+def _teardown_safely(ctx: E2EContext) -> List[Leftover]:
+    """Chama `teardown_and_check`; se ele quebrar, falha fechada com a stack como Sobra nao verificada."""
+    try:
+        return list(teardown_and_check(ctx))
+    except BaseException as exc:  # noqa: BLE001 - nem Ctrl+C pode pular o relatorio de Sobras
+        ctx.say("Erro no Teardown: %s" % _fail_text(exc, ctx.deps.env or {}))
+        return [Leftover(Resource("stack", "workshop-%s" % ctx.lab_id, ctx.region), verified=False)]
 
 
 # ---------------------------------------------------------------------------
@@ -1586,6 +1842,25 @@ class IsolatedPlatform:
             timeout=timeout,
         )
         return proc.returncode, proc.stdout, proc.stderr
+
+    def refresh(self) -> bool:
+        """`start.py --refresh`: recria so o servico `workshop` com credenciais novas."""
+        if self._start is None or self.tmpdir is None:
+            return False
+        progress = self.tmpdir / "progress"
+
+        def run(cmd: List[str], timeout: int = 1800, env: Optional[Dict[str, str]] = None):
+            return self._run_fn(cmd, timeout=timeout, env=env or self.compose_environment)
+
+        code = self._start.main(
+            env=self.compose_environment,
+            run=run,
+            browser_open=lambda _url: None,
+            argv=["--refresh"],
+            out=sys.stdout,
+            progress_dir=progress,
+        )
+        return code == 0
 
     def up(self) -> bool:
         if self._start is None:
@@ -1677,6 +1952,7 @@ def build_deps(lab_id: str, env: Mapping[str, str]) -> Deps:
         caller_identity=aws.account_id,
         platform_up=platform.up,
         platform_down=platform.down,
+        platform_refresh=platform.refresh,
         api=PlatformApi(E2E_PORT, env=env),
         aws=aws,
         solvers=build_solvers(lab_id),
