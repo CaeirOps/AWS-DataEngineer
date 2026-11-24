@@ -15,7 +15,8 @@ pratica pula a validacao antes da acao.
 Este arquivo reune, por enquanto, as funcoes puras e os modelos de dados
 (`Resource`, `Ledger`, `StepResult`, `Leftover`, `Deps`, `parse_module`,
 `format_cost_notice`, `compose_env`, `resolve_exit_code` e `format_leftovers`)
-e os clientes `PlatformApi` (API local da Plataforma) e `AwsAccount` (boto3).
+e os clientes `PlatformApi` (API local da Plataforma) e `AwsAccount` (boto3), alem dos
+solvers das praticas (trilha CLI, em boto3): `Solver`, `SolverContext` e `build_solvers`.
 
 Compativel com Python 3.9. Nenhuma mensagem pode conter credenciais.
 """
@@ -24,6 +25,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
@@ -511,6 +513,10 @@ class AwsAccount:
             self._clients[service] = self._boto_session().client(service, region_name=self.region)
         return self._clients[service]
 
+    def client(self, service: str) -> Any:
+        """Cliente boto3 do host na Region do e2e (usado pelos solvers)."""
+        return self._client(service)
+
     def account_id(self) -> str:
         if self._account_id is None:
             self._account_id = self._client("sts").get_caller_identity()["Account"]
@@ -692,3 +698,525 @@ class AwsAccount:
                 if _error_code(exc) != "CrawlerNotRunningException":
                     raise
         glue.delete_crawler(Name=name)
+
+
+# ---------------------------------------------------------------------------
+# Solvers das praticas (trilha CLI, em boto3)
+# ---------------------------------------------------------------------------
+#
+# Cada solver e a "solucao de referencia" de uma pratica. Quando um `scenario.md`
+# ou um `cli.md` mudar, o solver correspondente precisa mudar junto: o e2e detecta
+# o descompasso, porque o validador reprovaria.
+#
+# O `step-15` do Modulo 01 (replicacao entre Regions) fica de fora: a pratica e
+# opcional, gera custo e usa duas Regions (ADR-0014).
+
+NOVA_DATA_LAB01 = "2026-03-11"
+CLIENTE_EXCLUIDO = "clientes/cliente-0042.json"
+ACCESS_POINT_NAME = "analytics"
+LAB01_FUNCTION = "workshop-lab-01-indexador"
+NOTIFICATION_WAIT_SECONDS = 60
+CRAWLER_POLL_SECONDS = 10
+CRAWLER_TIMEOUT_SECONDS = 600
+
+LAB02_DATABASE = "workshop-lab-02-anycompany"
+LAB02_CRAWLER_PEDIDOS = "workshop-lab-02-pedidos"
+LAB02_CRAWLER_FONTES = "workshop-lab-02-fontes"
+LAB02_NOVA_PARTICAO = "2026-03-11"
+LAB02_ESTOQUE_KEY = "fornecedores/estoque-2026-03-10.csv"
+LAB02_ESTOQUE_CSV = (
+    "sku,descricao,quantidade,preco,categoria\n"
+    "CAM-050,Meia esportiva,60,9.90,moda\n"
+    "CAL-009,Bermuda,25,79.90,moda\n"
+    "TEN-014,Tenis corrida,18,299.90,calcados\n"
+)
+
+
+class SolverError(RuntimeError):
+    """Falha de um solver (por exemplo, crawler que nao terminou com sucesso)."""
+
+
+@dataclass
+class SolverContext:
+    """O que um solver precisa: a conta (boto3 do host), o Ledger e a espera.
+
+    Nenhum solver imprime credenciais. Todo recurso criado fora da stack entra no
+    `ledger` logo depois de criado.
+    """
+
+    aws: Any
+    ledger: Ledger
+    lab_id: str
+    sleep: Callable[[float], None] = time.sleep
+    clock: Callable[[], float] = time.monotonic
+
+    @property
+    def region(self) -> str:
+        return self.aws.region
+
+    @property
+    def account(self) -> str:
+        return self.aws.account_id()
+
+    def client(self, service: str) -> Any:
+        return self.aws.client(service)
+
+    # Nomes seguem os templates `labs/<lab>/cloudformation/stack.yaml`.
+    @property
+    def raw_bucket(self) -> str:
+        return "workshop-lab-01-raw-%s-%s" % (self.account, self.region)
+
+    @property
+    def curated_bucket(self) -> str:
+        return "workshop-lab-01-curated-%s-%s" % (self.account, self.region)
+
+    @property
+    def lab02_bucket(self) -> str:
+        return "workshop-lab-02-dados-%s-%s" % (self.account, self.region)
+
+    @property
+    def lab02_role_arn(self) -> str:
+        return "arn:aws:iam::%s:role/workshop-lab-02-crawler-%s" % (self.account, self.region)
+
+
+@dataclass(frozen=True)
+class Solver:
+    """Solucao de referencia de uma pratica.
+
+    `act` executa a pratica correta e e idempotente em relacao ao que `wrong` deixa
+    na conta. `wrong` e o erro de proposito, declarado so quando o validador tem um
+    ramo de erro explicito para ele: depois de `wrong`, o validador precisa reprovar;
+    depois de `act`, precisa aprovar.
+    """
+
+    step_id: str
+    act: Callable[[SolverContext], None]
+    wrong: Optional[Callable[[SolverContext], None]] = None
+    wrong_description: str = ""
+
+
+def _code_of(exc: Exception) -> str:
+    return _error_code(exc)
+
+
+# --- Modulo 01 -------------------------------------------------------------
+
+
+def _list_keys(s3: Any, bucket: str, prefix: str) -> List[str]:
+    keys: List[str] = []
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
+        keys.extend(o["Key"] for o in page.get("Contents", []))
+    return keys
+
+
+def _entrada_destination(key: str) -> str:
+    """Destino de um objeto de `entrada/`, como em `cli.md` do step 04."""
+    name = key.split("/", 1)[1]
+    if re.fullmatch(r"pedidos-\d{4}-\d{2}-\d{2}\.csv", name):
+        day = name[len("pedidos-") : -len(".csv")]
+        return "pedidos/dt=%s/%s" % (day, name)
+    if re.fullmatch(r"cliente-\d+\.json", name):
+        return "clientes/%s" % name
+    raise SolverError("Objeto inesperado em entrada/: %s" % sanitize(name))
+
+
+def _organizar(ctx: SolverContext, delete_origin: bool) -> None:
+    s3 = ctx.client("s3")
+    bucket = ctx.raw_bucket
+    for key in _list_keys(s3, bucket, "entrada/"):
+        if key.endswith("/"):
+            continue
+        s3.copy_object(
+            Bucket=bucket, Key=_entrada_destination(key), CopySource={"Bucket": bucket, "Key": key}
+        )
+        if delete_origin:
+            s3.delete_object(Bucket=bucket, Key=key)
+
+
+def lab01_step04(ctx: SolverContext) -> None:
+    """`aws s3 mv` de cada arquivo de entrada/ para a particao ou para clientes/."""
+    _organizar(ctx, delete_origin=True)
+
+
+def lab01_step04_wrong(ctx: SolverContext) -> None:
+    """Copia em vez de mover: entrada/ continua com objetos."""
+    _organizar(ctx, delete_origin=False)
+
+
+def lab01_step06(ctx: SolverContext) -> None:
+    ctx.client("s3").put_bucket_versioning(
+        Bucket=ctx.raw_bucket, VersioningConfiguration={"Status": "Enabled"}
+    )
+
+
+def lab01_step06_wrong(ctx: SolverContext) -> None:
+    """Ativa e depois suspende: o validador reprova o estado Suspended."""
+    s3 = ctx.client("s3")
+    s3.put_bucket_versioning(Bucket=ctx.raw_bucket, VersioningConfiguration={"Status": "Enabled"})
+    s3.put_bucket_versioning(Bucket=ctx.raw_bucket, VersioningConfiguration={"Status": "Suspended"})
+
+
+def _lifecycle_rule(prefix: str) -> Dict[str, Any]:
+    return {
+        "ID": "pedidos-retencao",
+        "Status": "Enabled",
+        "Filter": {"Prefix": prefix},
+        "Transitions": [
+            {"Days": 30, "StorageClass": "STANDARD_IA"},
+            {"Days": 90, "StorageClass": "GLACIER_IR"},
+        ],
+        "Expiration": {"Days": 365},
+        "NoncurrentVersionExpiration": {"NoncurrentDays": 30},
+    }
+
+
+def lab01_step08(ctx: SolverContext) -> None:
+    ctx.client("s3").put_bucket_lifecycle_configuration(
+        Bucket=ctx.raw_bucket, LifecycleConfiguration={"Rules": [_lifecycle_rule("pedidos/")]}
+    )
+
+
+def lab01_step08_wrong(ctx: SolverContext) -> None:
+    """Regra com o prefixo errado (sem a barra final de pedidos/)."""
+    ctx.client("s3").put_bucket_lifecycle_configuration(
+        Bucket=ctx.raw_bucket, LifecycleConfiguration={"Rules": [_lifecycle_rule("pedidos")]}
+    )
+
+
+def _allow_s3_invoke(ctx: SolverContext) -> None:
+    try:
+        ctx.client("lambda").add_permission(
+            FunctionName=LAB01_FUNCTION,
+            StatementId="s3-raw-pedidos",
+            Action="lambda:InvokeFunction",
+            Principal="s3.amazonaws.com",
+            SourceArn="arn:aws:s3:::%s" % ctx.raw_bucket,
+            SourceAccount=ctx.account,
+        )
+    except Exception as exc:  # noqa: BLE001 - so o conflito (ja existe) e aceito
+        if _code_of(exc) != "ResourceConflictException":
+            raise
+
+
+def _put_notification(ctx: SolverContext, with_filter: bool) -> None:
+    fn_arn = ctx.client("lambda").get_function(FunctionName=LAB01_FUNCTION)["Configuration"][
+        "FunctionArn"
+    ]
+    config: Dict[str, Any] = {
+        "Id": "pedidos-csv",
+        "LambdaFunctionArn": fn_arn,
+        "Events": ["s3:ObjectCreated:*"],
+    }
+    if with_filter:
+        config["Filter"] = {
+            "Key": {
+                "FilterRules": [
+                    {"Name": "prefix", "Value": "pedidos/"},
+                    {"Name": "suffix", "Value": ".csv"},
+                ]
+            }
+        }
+    ctx.client("s3").put_bucket_notification_configuration(
+        Bucket=ctx.raw_bucket, NotificationConfiguration={"LambdaFunctionConfigurations": [config]}
+    )
+
+
+def lab01_step10(ctx: SolverContext) -> None:
+    """Permissao, notificacao com filtros e copia de dt=2026-03-10 para dt=2026-03-11."""
+    _allow_s3_invoke(ctx)
+    _put_notification(ctx, with_filter=True)
+    # O S3 leva um tempo para aplicar a notificacao; um arquivo copiado antes nao gera evento.
+    ctx.sleep(NOTIFICATION_WAIT_SECONDS)
+    ctx.client("s3").copy_object(
+        Bucket=ctx.raw_bucket,
+        Key="pedidos/dt=%s/pedidos-%s.csv" % (NOVA_DATA_LAB01, NOVA_DATA_LAB01),
+        CopySource={
+            "Bucket": ctx.raw_bucket,
+            "Key": "pedidos/dt=2026-03-10/pedidos-2026-03-10.csv",
+        },
+    )
+
+
+def lab01_step10_wrong(ctx: SolverContext) -> None:
+    """Notificacao sem o filtro de prefixo e sufixo."""
+    _allow_s3_invoke(ctx)
+    _put_notification(ctx, with_filter=False)
+
+
+def lab01_step12_wrong(ctx: SolverContext) -> None:
+    """Exclusao sem versao: so cria um delete marker."""
+    ctx.client("s3").delete_object(Bucket=ctx.raw_bucket, Key=CLIENTE_EXCLUIDO)
+
+
+def lab01_step12(ctx: SolverContext) -> None:
+    """Apaga cada versao e cada delete marker de clientes/cliente-0042.json, pelo VersionId."""
+    s3 = ctx.client("s3")
+    bucket = ctx.raw_bucket
+    for page in s3.get_paginator("list_object_versions").paginate(
+        Bucket=bucket, Prefix=CLIENTE_EXCLUIDO
+    ):
+        items = list(page.get("Versions", [])) + list(page.get("DeleteMarkers", []))
+        for item in items:
+            if item["Key"] != CLIENTE_EXCLUIDO:  # --prefix pega qualquer chave que comece igual
+                continue
+            s3.delete_object(Bucket=bucket, Key=item["Key"], VersionId=item["VersionId"])
+
+
+def _ensure_access_point(ctx: SolverContext) -> None:
+    s3c = ctx.client("s3control")
+    try:
+        s3c.get_access_point(AccountId=ctx.account, Name=ACCESS_POINT_NAME)
+        return
+    except Exception as exc:  # noqa: BLE001
+        if _code_of(exc) not in ("NoSuchAccessPoint", "NotFound", "404"):
+            raise
+    s3c.create_access_point(
+        AccountId=ctx.account,
+        Name=ACCESS_POINT_NAME,
+        Bucket=ctx.curated_bucket,
+    )
+    ctx.ledger.add(Resource("s3-access-point", ACCESS_POINT_NAME, ctx.region))
+
+
+def _put_access_point_policy(ctx: SolverContext, action: str) -> None:
+    import json
+
+    analista = "arn:aws:iam::%s:role/workshop-lab-01-analista-%s" % (ctx.account, ctx.region)
+    ap_arn = "arn:aws:s3:%s:%s:accesspoint/%s" % (ctx.region, ctx.account, ACCESS_POINT_NAME)
+    policy = {
+        "Version": "2012-10-17",
+        "Statement": [
+            {
+                "Sid": "AnalistaLeResumos",
+                "Effect": "Allow",
+                "Principal": {"AWS": analista},
+                "Action": action,
+                "Resource": "%s/object/resumos/*" % ap_arn,
+            }
+        ],
+    }
+    ctx.client("s3control").put_access_point_policy(
+        AccountId=ctx.account, Name=ACCESS_POINT_NAME, Policy=json.dumps(policy)
+    )
+
+
+def lab01_step14(ctx: SolverContext) -> None:
+    """Access Point `analytics` no bucket curated, com s3:GetObject so em resumos/*."""
+    _ensure_access_point(ctx)
+    _put_access_point_policy(ctx, "s3:GetObject")
+
+
+def lab01_step14_wrong(ctx: SolverContext) -> None:
+    """Politica que tambem permite escrita (s3:PutObject)."""
+    _ensure_access_point(ctx)
+    _put_access_point_policy(ctx, "s3:PutObject")
+
+
+# --- Modulo 02 -------------------------------------------------------------
+
+
+def _crawler_exists(glue: Any, name: str) -> bool:
+    try:
+        glue.get_crawler(Name=name)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        if _code_of(exc) == "EntityNotFoundException":
+            return False
+        raise
+
+
+def _register_crawler(ctx: SolverContext, name: str) -> None:
+    ctx.ledger.add(Resource("glue-crawler", name, ctx.region))
+    # Cada execucao de crawler grava streams em /aws-glue/crawlers (residual documentado).
+    ctx.ledger.add(Resource("log-streams", GLUE_CRAWLER_LOG_GROUP, ctx.region))
+
+
+def _run_crawler(ctx: SolverContext, name: str) -> None:
+    glue = ctx.client("glue")
+    glue.start_crawler(Name=name)
+    start = ctx.clock()
+    while True:
+        crawler = glue.get_crawler(Name=name)["Crawler"]
+        if crawler.get("State") == "READY":
+            break
+        if ctx.clock() - start > CRAWLER_TIMEOUT_SECONDS:
+            raise SolverError("O crawler %s nao voltou a READY a tempo." % name)
+        ctx.sleep(CRAWLER_POLL_SECONDS)
+    status = (crawler.get("LastCrawl") or {}).get("Status")
+    if status != "SUCCEEDED":
+        raise SolverError(
+            "A execucao do crawler %s terminou com status %s." % (name, sanitize(str(status)))
+        )
+
+
+def _pedidos_target(ctx: SolverContext, whole_bucket: bool = False) -> Dict[str, Any]:
+    path = "s3://%s/" % ctx.lab02_bucket if whole_bucket else "s3://%s/pedidos/" % ctx.lab02_bucket
+    return {"S3Targets": [{"Path": path}]}
+
+
+def _upsert_pedidos_crawler(ctx: SolverContext, whole_bucket: bool) -> None:
+    glue = ctx.client("glue")
+    targets = _pedidos_target(ctx, whole_bucket)
+    if _crawler_exists(glue, LAB02_CRAWLER_PEDIDOS):
+        glue.update_crawler(Name=LAB02_CRAWLER_PEDIDOS, Targets=targets)
+        return
+    glue.create_crawler(
+        Name=LAB02_CRAWLER_PEDIDOS,
+        Role=ctx.lab02_role_arn,
+        DatabaseName=LAB02_DATABASE,
+        Targets=targets,
+    )
+    _register_crawler(ctx, LAB02_CRAWLER_PEDIDOS)
+
+
+def lab02_step04(ctx: SolverContext) -> None:
+    _upsert_pedidos_crawler(ctx, whole_bucket=False)
+    _run_crawler(ctx, LAB02_CRAWLER_PEDIDOS)
+
+
+def lab02_step04_wrong(ctx: SolverContext) -> None:
+    """Crawler apontando para o bucket inteiro, e nao para pedidos/ (nao executa)."""
+    _upsert_pedidos_crawler(ctx, whole_bucket=True)
+
+
+def _fontes_targets(ctx: SolverContext) -> Dict[str, Any]:
+    return {
+        "S3Targets": [
+            {"Path": "s3://%s/%s/" % (ctx.lab02_bucket, folder)}
+            for folder in ("pedidos", "clientes", "fornecedores")
+        ]
+    }
+
+
+def _upsert_fontes_crawler(ctx: SolverContext, table_prefix: str) -> None:
+    glue = ctx.client("glue")
+    fields: Dict[str, Any] = {
+        "Name": LAB02_CRAWLER_FONTES,
+        "Role": ctx.lab02_role_arn,
+        "DatabaseName": LAB02_DATABASE,
+        "TablePrefix": table_prefix,
+        "Targets": _fontes_targets(ctx),
+        "Schedule": "cron(0 6 * * ? *)",
+        "SchemaChangePolicy": {"UpdateBehavior": "LOG", "DeleteBehavior": "LOG"},
+    }
+    if _crawler_exists(glue, LAB02_CRAWLER_FONTES):
+        glue.update_crawler(**fields)
+        return
+    glue.create_crawler(**fields)
+    _register_crawler(ctx, LAB02_CRAWLER_FONTES)
+
+
+def lab02_step06(ctx: SolverContext) -> None:
+    _upsert_fontes_crawler(ctx, "raw_")
+    _run_crawler(ctx, LAB02_CRAWLER_FONTES)
+
+
+def lab02_step06_wrong(ctx: SolverContext) -> None:
+    """Crawler sem o prefixo de tabela raw_ (nao executa)."""
+    _upsert_fontes_crawler(ctx, "")
+
+
+def _register_partition(ctx: SolverContext, location_day: str) -> None:
+    """Registra a particao dt=2026-03-11 apontando para a pasta de `location_day`."""
+    glue = ctx.client("glue")
+    base = glue.get_partition(
+        DatabaseName=LAB02_DATABASE, TableName="pedidos", PartitionValues=["2026-03-10"]
+    )["Partition"]["StorageDescriptor"]
+    sd = dict(base)
+    sd["Location"] = "s3://%s/pedidos/dt=%s/" % (ctx.lab02_bucket, location_day)
+    # Se a particao ja existe (por exemplo, apos o erro de proposito), recria com a localizacao certa.
+    try:
+        glue.delete_partition(
+            DatabaseName=LAB02_DATABASE, TableName="pedidos", PartitionValues=[LAB02_NOVA_PARTICAO]
+        )
+    except Exception as exc:  # noqa: BLE001
+        if _code_of(exc) != "EntityNotFoundException":
+            raise
+    result = glue.batch_create_partition(
+        DatabaseName=LAB02_DATABASE,
+        TableName="pedidos",
+        PartitionInputList=[{"Values": [LAB02_NOVA_PARTICAO], "StorageDescriptor": sd}],
+    )
+    if result.get("Errors"):
+        raise SolverError("batch-create-partition devolveu erros: %s" % sanitize(str(result["Errors"])))
+
+
+def _copy_new_partition_file(ctx: SolverContext) -> None:
+    bucket = ctx.lab02_bucket
+    ctx.client("s3").copy_object(
+        Bucket=bucket,
+        Key="pedidos/dt=%s/pedidos-%s.csv" % (LAB02_NOVA_PARTICAO, LAB02_NOVA_PARTICAO),
+        CopySource={"Bucket": bucket, "Key": "pedidos/dt=2026-03-10/pedidos-2026-03-10.csv"},
+    )
+
+
+def lab02_step08(ctx: SolverContext) -> None:
+    _copy_new_partition_file(ctx)
+    _register_partition(ctx, LAB02_NOVA_PARTICAO)
+
+
+def lab02_step08_wrong(ctx: SolverContext) -> None:
+    """Particao nova apontando para a pasta de dt=2026-03-10 (localizacao errada)."""
+    _copy_new_partition_file(ctx)
+    _register_partition(ctx, "2026-03-10")
+
+
+def lab02_step11(ctx: SolverContext) -> None:
+    """Envia o arquivo com a coluna nova, executa com LOG, muda a politica e executa de novo."""
+    glue = ctx.client("glue")
+    ctx.client("s3").put_object(
+        Bucket=ctx.lab02_bucket,
+        Key=LAB02_ESTOQUE_KEY,
+        Body=LAB02_ESTOQUE_CSV.encode("utf-8"),
+    )
+    _run_crawler(ctx, LAB02_CRAWLER_FONTES)
+    glue.update_crawler(
+        Name=LAB02_CRAWLER_FONTES,
+        SchemaChangePolicy={"UpdateBehavior": "UPDATE_IN_DATABASE", "DeleteBehavior": "LOG"},
+    )
+    _run_crawler(ctx, LAB02_CRAWLER_FONTES)
+
+
+def lab02_step11_wrong(ctx: SolverContext) -> None:
+    """Politica que apaga tabelas do catalogo (DELETE_FROM_DATABASE); nao executa o crawler."""
+    ctx.client("glue").update_crawler(
+        Name=LAB02_CRAWLER_FONTES,
+        SchemaChangePolicy={
+            "UpdateBehavior": "UPDATE_IN_DATABASE",
+            "DeleteBehavior": "DELETE_FROM_DATABASE",
+        },
+    )
+
+
+# --- Registro ----------------------------------------------------------------
+
+# Erros de proposito: so onde o validador tem um ramo de erro explicito para a variante.
+# Modulo 01: step-04 (entrada/ nao vazia), step-06 (Suspended), step-08 (prefixo),
+# step-10 (filtro da notificacao), step-12 (so delete marker) e step-14 (escrita).
+# Modulo 02: step-04 (alvo do crawler), step-06 (prefixo de tabela), step-08 (localizacao
+# da particao) e step-11 (DeleteBehavior).
+_LAB01_SOLVERS = (
+    Solver("step-04", lab01_step04, lab01_step04_wrong, "copiar em vez de mover (entrada/ nao fica vazio)"),
+    Solver("step-06", lab01_step06, lab01_step06_wrong, "versionamento suspenso"),
+    Solver("step-08", lab01_step08, lab01_step08_wrong, "regra de Lifecycle com o prefixo errado"),
+    Solver("step-10", lab01_step10, lab01_step10_wrong, "notificacao sem filtro de prefixo e sufixo"),
+    Solver("step-12", lab01_step12, lab01_step12_wrong, "excluir sem versao (so delete marker)"),
+    Solver("step-14", lab01_step14, lab01_step14_wrong, "politica do Access Point com escrita"),
+)
+
+_LAB02_SOLVERS = (
+    Solver("step-04", lab02_step04, lab02_step04_wrong, "crawler com alvo no bucket inteiro"),
+    Solver("step-06", lab02_step06, lab02_step06_wrong, "crawler sem o prefixo de tabela raw_"),
+    Solver("step-08", lab02_step08, lab02_step08_wrong, "particao com localizacao errada"),
+    Solver("step-11", lab02_step11, lab02_step11_wrong, "DeleteBehavior DELETE_FROM_DATABASE"),
+)
+
+_SOLVERS_BY_LAB: Dict[str, Any] = {"lab-01": _LAB01_SOLVERS, "lab-02": _LAB02_SOLVERS}
+
+
+def build_solvers(lab_id: str) -> Dict[str, Solver]:
+    """Mapa step_id para `Solver` do modulo, na ordem do metadata. Vazio para modulo desconhecido.
+
+    O `step-15` do Modulo 01 nao esta no mapa (pratica opcional, fora do e2e).
+    """
+    return {s.step_id: s for s in _SOLVERS_BY_LAB.get(lab_id, ())}
