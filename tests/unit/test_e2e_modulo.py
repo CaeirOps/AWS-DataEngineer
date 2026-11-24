@@ -1,11 +1,12 @@
 """Testes de exemplo de `scripts/e2e_modulo.py` (sem AWS, Docker nem rede).
 
-**Validates: Requirements 7.5, 7.7, 10.4**
+**Validates: Requirements 7.5, 7.7, 7.9, 10.1, 10.3, 10.4**
 """
 import importlib.util
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -83,3 +84,118 @@ def test_steps_exercitados_do_modulo_01_nao_incluem_step_15(e2e):
     assert "step-15" not in steps
     assert "step-15" not in e2e.build_solvers("lab-01")
     assert set(steps) == set(e2e.build_solvers("lab-01"))
+
+
+# Requirement 7.9: Ctrl+C durante o deploy e durante os steps, com Deps falsas.
+class _Registro:
+    """Fakes de API, conta AWS e Plataforma que gravam a ordem das chamadas."""
+
+    def __init__(self, interromper_em, sobras=False):
+        self.eventos = []
+        self.interromper_em = interromper_em
+        self.sobras = sobras
+        self.tempo = 0.0
+        self.teardown_feito = False
+
+    # Relógio falso: o sleep avança o tempo, sem espera real.
+    def clock(self):
+        return self.tempo
+
+    def sleep(self, segundos):
+        self.tempo += segundos
+
+    def _ponto(self, nome):
+        self.eventos.append(nome)
+        if self.interromper_em == nome:
+            raise KeyboardInterrupt
+
+    # API da Plataforma
+    def deploy(self, _lab):
+        self._ponto("deploy")
+        return {}
+
+    def stack_status(self, _lab):
+        if self.teardown_feito:
+            return None
+        return {"status": "CREATE_COMPLETE"}
+
+    def validate(self, _lab, _step, context=None):
+        self._ponto("validate")
+        return {"passed": False, "message": "", "hint": ""}
+
+    def teardown(self, _lab):
+        self.eventos.append("teardown")
+        self.teardown_feito = True
+        return {}
+
+    def session(self):
+        return {"status": "active", "seconds_remaining": 100000}
+
+    # Conta AWS
+    def preexisting(self, _lab):
+        return []
+
+    def stack_resources(self, _lab):
+        return []
+
+    def exists(self, recurso):
+        self.eventos.append("exists:%s" % recurso.kind)
+        return self.sobras and recurso.kind == "stack"
+
+    def delete(self, _recurso, _ledger):
+        self.eventos.append("delete")
+        return True
+
+    def platform_down(self):
+        self.eventos.append("platform_down")
+        return True
+
+
+def _executa(e2e, interromper_em, sobras=False):
+    reg = _Registro(interromper_em, sobras)
+
+    def solver_act(_ctx):
+        reg._ponto("act")
+
+    solver = SimpleNamespace(act=solver_act, wrong=None)
+    primeiro = e2e.task_step_ids("lab-01")[0]
+    deps = e2e.Deps(
+        out=lambda _t: None,
+        ask=lambda _p: "sim",
+        check_port=lambda _p: True,
+        export_credentials=lambda *_a, **_k: None,
+        docker_available=lambda: True,
+        caller_identity=lambda: "conta-ficticia",
+        platform_up=lambda: True,
+        platform_down=reg.platform_down,
+        platform_refresh=lambda: True,
+        api=reg,
+        aws=reg,
+        solvers={primeiro: solver},
+        clock=reg.clock,
+        sleep=reg.sleep,
+        env={},
+    )
+    return e2e.run_e2e("lab-01", deps), reg.eventos
+
+
+@pytest.mark.parametrize("ponto", ["deploy", "validate", "act"])
+def test_ctrl_c_faz_teardown_confere_sobras_e_sai_com_130(e2e, ponto):
+    codigo, eventos = _executa(e2e, ponto)
+    assert codigo == e2e.EXIT_INTERRUPTED == 130
+    assert eventos.count(ponto) == 1
+    assert eventos.count("teardown") == 1
+    assert eventos.count("exists:stack") == 1  # conferência de Sobras
+    assert eventos.index("teardown") > eventos.index(ponto)
+    assert eventos.index("exists:stack") > eventos.index("teardown")
+    assert eventos.count("platform_down") == 1
+    assert eventos[-1] == "platform_down"
+
+
+@pytest.mark.parametrize("ponto", ["deploy", "validate", "act"])
+def test_ctrl_c_com_sobras_sai_com_4(e2e, ponto):
+    codigo, eventos = _executa(e2e, ponto, sobras=True)
+    assert codigo == e2e.EXIT_LEFTOVERS == 4
+    assert eventos.count("teardown") == 1
+    assert "exists:stack" in eventos[eventos.index("teardown"):]
+    assert eventos[-1] == "platform_down"
