@@ -210,6 +210,30 @@ Não informe valores em USD. A plataforma mostra os serviços do `cost_notice` c
 
 Todo módulo precisa passar na suíte (`env -u WORKSHOP_PORT .venv/bin/python -m pytest tests -q`). Os validadores usam o decorator `_safe_validate` de `app/validators/base.py` e têm testes de unidade com sessão boto3 simulada, sem chamar a AWS.
 
+### Lint de conteúdo antes de abrir o PR
+
+Antes de abrir o Pull Request de um módulo, rode `.venv/bin/python scripts/lint_content.py`. O script confere o conteúdo dos módulos (inclusive as regras `QUIZ-EXPLICACAO` e `QUIZ-VIES`) e lista cada Violação com o Módulo e o arquivo. Corrija todas, porque o PR não passa com Violação aberta. O mesmo lint roda como teste de unidade em `tests/unit`, então ele também roda no job `tests` do CI, sem credenciais AWS e sem rede.
+
+### Links externos
+
+O workflow `.github/workflows/links.yml` confere os links externos do conteúdo toda semana (`scripts/check_links.py`, ADR-0014). Ele não roda em Pull Request e não bloqueia o merge. Quando ele apontar um link quebrado, abra uma issue ou um PR com a correção. Rode `.venv/bin/python scripts/check_links.py` localmente para conferir antes, se quiser.
+
+### Validação de ponta a ponta (e2e) de um módulo
+
+O ADR-0011 pede que cada prática seja executada pela trilha CLI com falha antes e acerto depois. O item 2 da issue #24 é a origem dessa validação antes e depois de cada prática. O e2e automatiza essa conferência para um módulo:
+
+```
+.venv/bin/python scripts/e2e_modulo.py 01
+.venv/bin/python scripts/e2e_modulo.py 02
+```
+
+- Use o Python principal do projeto (o `.venv/bin/python`). O script sobe a Plataforma pelo `docker compose` na porta 5052, em um projeto isolado, para não colidir com a porta do uso normal.
+- O e2e cria recursos reais na conta do profile ativo, então gera custo. Antes de criar qualquer coisa, ele mostra o Aviso de custo (serviços e links oficiais de preços do `cost_notice`) e pede a sua confirmação. Sem a confirmação, nada é criado.
+- Credencie-se com credenciais temporárias: AWS IAM Identity Center (SSO), com `aws sso login --profile <profile>`, ou `aws login`. Não use chaves de acesso de longa duração.
+- A execução termina com o Teardown e a conferência de Sobras. Se sobrar algum recurso, o relatório mostra o tipo, o identificador e o comando de remoção manual.
+- O e2e é manual e fica fora do CI. Nenhum job do `ci.yml` chama `e2e_modulo`.
+- O solver do e2e precisa mudar junto com o `scenario.md` da prática. Se você alterar o cenário de uma prática, atualize o solver correspondente em `scripts/e2e_modulo.py` no mesmo PR, senão o e2e deixa de refletir o que o aluno faz.
+
 ## Código de conduta
 
 Seja respeitoso e construtivo nas issues e nos Pull Requests. Críticas devem ser sobre o código e o conteúdo, não sobre as pessoas.
