@@ -17,7 +17,8 @@ Este arquivo reune, por enquanto, as funcoes puras e os modelos de dados
 `format_cost_notice`, `compose_env`, `resolve_exit_code` e `format_leftovers`)
 e os clientes `PlatformApi` (API local da Plataforma) e `AwsAccount` (boto3), alem dos
 solvers das praticas (trilha CLI, em boto3): `Solver`, `SolverContext` e `build_solvers`,
-e o fluxo `run_e2e` e `main` (pre-condicoes, Aviso de custo, Plataforma isolada e deploy).
+e o fluxo `run_e2e` e `main` (pre-condicoes, Aviso de custo, Plataforma isolada e deploy)
+e o laco `run_steps` (validacao antes da acao, erro de proposito, acao e validacao depois).
 
 Compativel com Python 3.9. Nenhuma mensagem pode conter credenciais.
 """
@@ -1378,9 +1379,105 @@ def deploy_and_wait(ctx: E2EContext) -> "tuple[bool, str]":
         ctx.sleep(DEPLOY_POLL_SECONDS)
 
 
+AFTER_ATTEMPTS = 3
+AFTER_WAIT_SECONDS = 20
+MSG_APPROVED_BEFORE = "o validador aprovou antes da acao"
+MSG_APPROVED_WRONG = "o validador aprovou o erro de proposito"
+
+
+def task_step_ids(lab_id: str, labs_dir: Optional[str] = None) -> List[str]:
+    """Steps `task` nao opcionais do modulo, na ordem do `metadata.json`.
+
+    A mesma fonte da Plataforma (`LabCatalog`). O `step-15` do Modulo 01 e opcional
+    e por isso fica de fora (ADR-0014).
+    """
+    _ensure_repo_on_path()
+    from app.lab_catalog import LabCatalog
+
+    lab = LabCatalog(labs_dir).get_lab(lab_id)
+    if lab is None:
+        return []
+    return [s.step_id for s in lab.steps if s.type == "task" and not s.optional]
+
+
+def _fail_text(exc: BaseException, env: Mapping[str, str]) -> str:
+    return mask_credentials(sanitize("%s: %s" % (type(exc).__name__, exc)), env)
+
+
+def _validate_after(ctx: E2EContext, step_id: str) -> "tuple[bool, str]":
+    """Validacao depois da acao: ate 3 tentativas, 20 s entre elas. Devolve (passou, mensagem)."""
+    api = ctx.deps.api
+    message = ""
+    for attempt in range(1, AFTER_ATTEMPTS + 1):
+        outcome = api.validate(ctx.lab_id, step_id)
+        if outcome.get("passed") is True:
+            return True, ""
+        message = str(outcome.get("message") or "")
+        if attempt < AFTER_ATTEMPTS:
+            ctx.sleep(AFTER_WAIT_SECONDS)
+    return False, message
+
+
+def run_step(ctx: E2EContext, step_id: str, solver: Any) -> StepResult:
+    """Uma pratica: validar antes (deve reprovar), [erro de proposito], agir, validar depois.
+
+    Exigencia do ADR-0011 e do item 2 da issue #24: nenhuma pratica pula a validacao
+    antes da acao. `KeyboardInterrupt` nao e capturado aqui.
+    """
+    env = ctx.deps.env or {}
+    api = ctx.deps.api
+    solver_ctx = SolverContext(
+        aws=ctx.deps.aws,
+        ledger=ctx.ledger,
+        lab_id=ctx.lab_id,
+        sleep=ctx.sleep,
+        clock=ctx.now,
+    )
+    try:
+        # 1. Validacao antes (Requirements 8.1 e 8.3)
+        if api.validate(ctx.lab_id, step_id).get("passed") is True:
+            return StepResult(step_id, False, MSG_APPROVED_BEFORE)
+
+        # 2. Erro de proposito, quando a pratica define um (Requirement 8.5)
+        if solver.wrong is not None:
+            solver.wrong(solver_ctx)
+            if api.validate(ctx.lab_id, step_id).get("passed") is True:
+                return StepResult(step_id, False, MSG_APPROVED_WRONG)
+
+        # 3. Acao pela trilha CLI
+        solver.act(solver_ctx)
+
+        # 4. Validacao depois (Requirements 8.2 e 8.4)
+        passed, message = _validate_after(ctx, step_id)
+        if not passed:
+            text = mask_credentials(sanitize(message), env) or "o validador reprovou"
+            return StepResult(step_id, False, text)
+    except Exception as exc:  # noqa: BLE001 - a falha do step entra no relatorio
+        return StepResult(step_id, False, _fail_text(exc, env))
+    return StepResult(step_id, True, "")
+
+
 def run_steps(ctx: E2EContext) -> List[StepResult]:
-    """Laco de validacao antes e depois de cada pratica (task 5.5, ainda nao implementado)."""
-    raise NotImplementedError("laco de validacao antes e depois (task 5.5)")
+    """Laco de validacao antes e depois de cada pratica, na ordem do `metadata.json`.
+
+    Origem da exigencia: ADR-0011 e item 2 da issue #24. O primeiro step com falha
+    interrompe os seguintes, porque os steps do Modulo 02 dependem uns dos outros.
+    """
+    solvers = ctx.deps.solvers if ctx.deps.solvers is not None else build_solvers(ctx.lab_id)
+    results: List[StepResult] = []
+    for step_id in task_step_ids(ctx.lab_id):
+        solver = solvers.get(step_id)
+        if solver is None:
+            result = StepResult(step_id, False, "sem solver para este step")
+        else:
+            result = run_step(ctx, step_id, solver)
+        results.append(result)
+        if result.passed:
+            ctx.say("%s  passou" % step_id)
+        else:
+            ctx.say("%s  falhou: %s" % (step_id, result.message))
+            break
+    return results
 
 
 def teardown_and_check(ctx: E2EContext) -> List[Leftover]:
