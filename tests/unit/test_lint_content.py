@@ -5,12 +5,16 @@ um que falha (um defeito injetado). Os testes não usam AWS nem rede.
 """
 import ast
 import importlib.util
+import itertools
+import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+from app import quiz as quiz_module
 from tests.unit.lint_content_builder import DEFECTS, LAB_IDS, build_labs
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -240,3 +244,60 @@ def test_labs_reais_nao_tem_violacao_de_lint():
     """
     violations = lint.lint_all(ROOT / "labs", lint.TARGET_MODULES)
     assert not violations, "Violações de conteúdo:\n" + "\n".join(v.format() for v in violations)
+# ---- nota inalterada por questão nos quizzes reais (Requirement 6.5) -----------
+# Temporário: compara com a release de referência e pode ser removido depois do merge.
+REFERENCE = "origin/release/v0.3.0"
+REAL_QUIZZES = {
+    "lab-00": "labs/lab-00/steps/step-10/quiz.json",
+    "lab-01": "labs/lab-01/steps/step-16/quiz.json",
+    "lab-02": "labs/lab-02/steps/step-14/quiz.json",
+}
+def _quiz_na_referencia(relative):
+    """Lê o `quiz.json` da referência com `git show`; `skip` se o git ou a referência não existem."""
+    try:
+        done = subprocess.run(
+            ["git", "show", f"{REFERENCE}:{relative}"],
+            cwd=ROOT, capture_output=True, text=True, timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pytest.skip("git indisponível")
+    if done.returncode != 0:
+        pytest.skip(f"referência {REFERENCE} indisponível (checkout raso)")
+    return json.loads(done.stdout)
+def _parse(data, lab_id):
+    skills = {s for q in data["questions"] for s in q["skills"]}
+    return quiz_module.parse_quiz(data, lab_id, "step", 0.7, skills)
+def _texto_selecionado(question, selection):
+    return frozenset(o.option_id for o in question.options if o.text in selection)
+@pytest.mark.parametrize("lab_id", sorted(REAL_QUIZZES))
+def test_quiz_real_reordenado_mantem_a_nota_de_cada_questao(lab_id):
+    relative = REAL_QUIZZES[lab_id]
+    antes = _quiz_na_referencia(relative)
+    depois = json.loads((ROOT / relative).read_text(encoding="utf-8"))
+    assert [q["id"] for q in antes["questions"]] == [q["id"] for q in depois["questions"]]
+    old_quiz, new_quiz = _parse(antes, lab_id), _parse(depois, lab_id)
+    for old_raw, new_raw, old_q, new_q in zip(
+        antes["questions"], depois["questions"], old_quiz.questions, new_quiz.questions
+    ):
+        qid = old_raw["id"]
+        # campos fora de `options` (e de `correct`, que é derivado do `id` de cada alternativa)
+        assert {k: v for k, v in old_raw.items() if k not in ("options", "correct")} == {
+            k: v for k, v in new_raw.items() if k not in ("options", "correct")
+        }, f"{lab_id}/{qid}: campo fora de options alterado"
+        # texto e explicação de cada alternativa
+        old_opts = {o["text"]: o["explanation"] for o in old_raw["options"]}
+        new_opts = {o["text"]: o["explanation"] for o in new_raw["options"]}
+        assert len(new_raw["options"]) == len(old_raw["options"]) == len(new_opts), f"{lab_id}/{qid}: alternativas repetidas ou perdidas"
+        assert old_opts == new_opts, f"{lab_id}/{qid}: texto ou explicação alterado"
+        # conjunto de textos corretos
+        old_ok = {o.text for o in old_q.options if o.option_id in old_q.correct}
+        new_ok = {o.text for o in new_q.options if o.option_id in new_q.correct}
+        assert old_ok == new_ok, f"{lab_id}/{qid}: conjunto de textos corretos alterado"
+        # mesma seleção (pelo texto) dá o mesmo resultado
+        textos = sorted(old_opts)
+        for size in range(len(textos) + 1):
+            for selection in itertools.combinations(textos, size):
+                chosen = frozenset(selection)
+                old_right = quiz_module.question_result(old_q, _texto_selecionado(old_q, chosen))["right"]
+                new_right = quiz_module.question_result(new_q, _texto_selecionado(new_q, chosen))["right"]
+                assert old_right == new_right, f"{lab_id}/{qid}: nota mudou para {selection}"
