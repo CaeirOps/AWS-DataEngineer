@@ -12,18 +12,18 @@
       "options": [
         {
           "id": "a",
-          "text": "Registrar as tabelas no AWS Glue Data Catalog e fazer os três serviços usarem esse catálogo",
-          "explanation": "Correta. O Glue Data Catalog é um catálogo técnico gerenciado, usado pelo Athena e pelo Glue por padrão e pelo EMR como metastore do Hive e do Spark. O esquema é definido uma vez."
-        },
-        {
-          "id": "b",
           "text": "Criar um metastore Apache Hive em instâncias Amazon EC2 e apontar os serviços para ele",
           "explanation": "Incorreta. Funciona, mas o time passaria a administrar as instâncias, o banco do metastore, os backups e a disponibilidade."
         },
         {
-          "id": "c",
+          "id": "b",
           "text": "Copiar os arquivos para um bucket diferente para cada serviço e definir o esquema em cada um",
           "explanation": "Incorreta. Duplica os dados e deixa três definições de esquema que podem divergir."
+        },
+        {
+          "id": "c",
+          "text": "Registrar as tabelas no AWS Glue Data Catalog e fazer os três serviços usarem esse catálogo",
+          "explanation": "Correta. O Glue Data Catalog é um catálogo técnico gerenciado, usado pelo Athena e pelo Glue por padrão e pelo EMR como metastore do Hive e do Spark. O esquema é definido uma vez."
         },
         {
           "id": "d",
@@ -32,7 +32,7 @@
         }
       ],
       "correct": [
-        "a"
+        "c"
       ]
     },
     {
@@ -46,27 +46,27 @@
       "options": [
         {
           "id": "a",
-          "text": "Um crawler do AWS Glue com uma agenda diária apontando para o prefixo do fornecedor",
-          "explanation": "Correta. O crawler infere o esquema e as partições, cria ou atualiza as tabelas e roda na agenda definida, sem código."
-        },
-        {
-          "id": "b",
           "text": "Uma função AWS Lambda que lê o arquivo e chama CreateTable manualmente a cada execução",
           "explanation": "Incorreta. Exige escrever, testar e manter o código de inferência de tipos e de atualização do catálogo."
         },
         {
-          "id": "c",
+          "id": "b",
           "text": "Uma consulta CREATE TABLE escrita à mão pelo analista toda semana",
           "explanation": "Incorreta. É manual e deixa o catálogo desatualizado entre as execuções."
         },
         {
-          "id": "d",
+          "id": "c",
           "text": "Um cluster Amazon EMR com um job que roda todos os dias para inferir o esquema",
           "explanation": "Incorreta. Cria e mantém um cluster para uma tarefa que o crawler faz de forma gerenciada."
+        },
+        {
+          "id": "d",
+          "text": "Um crawler do AWS Glue com uma agenda diária apontando para o prefixo do fornecedor",
+          "explanation": "Correta. O crawler infere o esquema e as partições, cria ou atualiza as tabelas e roda na agenda definida, sem código."
         }
       ],
       "correct": [
-        "a"
+        "d"
       ]
     },
     {
@@ -80,33 +80,33 @@
       "options": [
         {
           "id": "a",
-          "text": "Uma role do IAM com leitura nos arquivos do S3",
-          "explanation": "Correta. O crawler assume uma role e precisa de s3:GetObject e s3:ListBucket nos prefixos que varre."
-        },
-        {
-          "id": "b",
-          "text": "Permissões do Glue para criar e atualizar tabelas e partições no database de destino",
-          "explanation": "Correta. É o crawler que grava no Data Catalog, e a role precisa de permissão para isso."
-        },
-        {
-          "id": "c",
           "text": "Um cluster Amazon EMR ativo para processar a varredura",
           "explanation": "Incorreta. O crawler é gerenciado pelo Glue e não usa cluster do cliente."
         },
         {
-          "id": "d",
+          "id": "b",
+          "text": "Uma role do IAM com leitura nos arquivos do S3",
+          "explanation": "Correta. O crawler assume uma role e precisa de s3:GetObject e s3:ListBucket nos prefixos que varre."
+        },
+        {
+          "id": "c",
           "text": "Que os arquivos estejam em formato Parquet",
           "explanation": "Incorreta. O crawler reconhece CSV, JSON, Parquet, ORC, Avro e outros formatos."
         },
         {
-          "id": "e",
+          "id": "d",
           "text": "Uma conexão do Glue com uma VPC",
           "explanation": "Incorreta. A conexão é necessária para fontes que exigem rede privada, como um banco JDBC, e não para um bucket do S3."
+        },
+        {
+          "id": "e",
+          "text": "Permissões do Glue para criar e atualizar tabelas e partições no database de destino",
+          "explanation": "Correta. É o crawler que grava no Data Catalog, e a role precisa de permissão para isso."
         }
       ],
       "correct": [
-        "a",
-        "b"
+        "b",
+        "e"
       ]
     },
     {
@@ -120,13 +120,13 @@
       "options": [
         {
           "id": "a",
-          "text": "A partição nova não foi registrada no catálogo; execute MSCK REPAIR TABLE ou ALTER TABLE ADD PARTITION",
-          "explanation": "Correta. Para o Athena, uma pasta que não é uma partição do catálogo é invisível. Esses comandos registram as partições que faltam."
+          "text": "O Athena não lê pastas criadas depois da tabela; é preciso recriar a tabela",
+          "explanation": "Incorreta. Basta registrar a partição, e recriar a tabela não é necessário."
         },
         {
           "id": "b",
-          "text": "O Athena não lê pastas criadas depois da tabela; é preciso recriar a tabela",
-          "explanation": "Incorreta. Basta registrar a partição, e recriar a tabela não é necessário."
+          "text": "A partição nova não foi registrada no catálogo; execute MSCK REPAIR TABLE ou ALTER TABLE ADD PARTITION",
+          "explanation": "Correta. Para o Athena, uma pasta que não é uma partição do catálogo é invisível. Esses comandos registram as partições que faltam."
         },
         {
           "id": "c",
@@ -140,7 +140,7 @@
         }
       ],
       "correct": [
-        "a"
+        "b"
       ]
     },
     {
@@ -154,27 +154,27 @@
       "options": [
         {
           "id": "a",
-          "text": "Habilitar partition projection na tabela, descrevendo o intervalo de datas",
-          "explanation": "Correta. Com a partition projection, o Athena calcula as partições em memória a partir das propriedades da tabela, sem consultar o catálogo, e não exige registrar novas partições."
-        },
-        {
-          "id": "b",
           "text": "Executar o crawler a cada 5 minutos",
           "explanation": "Incorreta. Não acelera a leitura de metadados das consultas e aumenta o custo, já que cada execução cobra no mínimo 10 minutos de DPU."
         },
         {
-          "id": "c",
+          "id": "b",
           "text": "Converter a tabela para CSV",
           "explanation": "Incorreta. O formato do arquivo não afeta o tempo de leitura dos metadados das partições."
         },
         {
-          "id": "d",
+          "id": "c",
           "text": "Reduzir a memória do workgroup do Athena",
           "explanation": "Incorreta. Isso não resolve o gargalo, que está na consulta ao catálogo."
+        },
+        {
+          "id": "d",
+          "text": "Habilitar partition projection na tabela, descrevendo o intervalo de datas",
+          "explanation": "Correta. Com a partition projection, o Athena calcula as partições em memória a partir das propriedades da tabela, sem consultar o catálogo, e não exige registrar novas partições."
         }
       ],
       "correct": [
-        "a"
+        "d"
       ]
     },
     {
@@ -188,33 +188,33 @@
       "options": [
         {
           "id": "a",
-          "text": "Uma agenda no crawler com a expressão cron(0 6 * * ? *)",
-          "explanation": "Correta. As agendas do Glue usam UTC, e 06:00 UTC equivale a 03:00 em São Paulo."
-        },
-        {
-          "id": "b",
-          "text": "Um evento do S3 que aciona uma função Lambda ou o EventBridge, e esse destino inicia o crawler",
-          "explanation": "Correta. O evento do S3 não inicia o crawler sozinho, mas pode acionar um destino que chame a API para iniciá-lo."
-        },
-        {
-          "id": "c",
           "text": "Uma agenda no crawler com a expressão cron(0 3 * * ? *)",
           "explanation": "Incorreta. As agendas do Glue estão em UTC, então isso rodaria às 00:00 em São Paulo."
         },
         {
-          "id": "d",
+          "id": "b",
           "text": "Marcar o crawler como incremental para que ele inicie quando houver arquivos novos",
           "explanation": "Incorreta. O modo incremental só reduz o que o crawler varre. Ele não faz o crawler iniciar."
         },
         {
-          "id": "e",
+          "id": "c",
+          "text": "Uma agenda no crawler com a expressão cron(0 6 * * ? *)",
+          "explanation": "Correta. As agendas do Glue usam UTC, e 06:00 UTC equivale a 03:00 em São Paulo."
+        },
+        {
+          "id": "d",
           "text": "Agendar o crawler de minuto em minuto",
           "explanation": "Incorreta. A precisão mínima de uma agenda é de 5 minutos, e cada execução cobra no mínimo 10 minutos de DPU."
+        },
+        {
+          "id": "e",
+          "text": "Um evento do S3 que aciona uma função Lambda ou o EventBridge, e esse destino inicia o crawler",
+          "explanation": "Correta. O evento do S3 não inicia o crawler sozinho, mas pode acionar um destino que chame a API para iniciá-lo."
         }
       ],
       "correct": [
-        "a",
-        "b"
+        "c",
+        "e"
       ]
     },
     {
@@ -262,18 +262,18 @@
       "options": [
         {
           "id": "a",
-          "text": "O CSV é lido por posição, e a coluna no meio deslocou as colunas seguintes",
-          "explanation": "Correta. Em CSV, as colunas são associadas pela posição. Uma coluna no meio desloca todas as seguintes, e os dados ficam em colunas erradas, sem erro. O mais seguro é acrescentar colunas no fim."
-        },
-        {
-          "id": "b",
           "text": "O crawler corrompeu o arquivo ao atualizar a tabela",
           "explanation": "Incorreta. O crawler não altera os arquivos do S3."
         },
         {
-          "id": "c",
+          "id": "b",
           "text": "O Athena não suporta tabelas com mais de 4 colunas",
           "explanation": "Incorreta. Não existe esse limite."
+        },
+        {
+          "id": "c",
+          "text": "O CSV é lido por posição, e a coluna no meio deslocou as colunas seguintes",
+          "explanation": "Correta. Em CSV, as colunas são associadas pela posição. Uma coluna no meio desloca todas as seguintes, e os dados ficam em colunas erradas, sem erro. O mais seguro é acrescentar colunas no fim."
         },
         {
           "id": "d",
@@ -282,7 +282,7 @@
         }
       ],
       "correct": [
-        "a"
+        "c"
       ]
     },
     {
@@ -297,13 +297,13 @@
       "options": [
         {
           "id": "a",
-          "text": "Criar uma conexão JDBC do Glue com a VPC, a subnet e o security group, e a senha em um secret do AWS Secrets Manager",
-          "explanation": "Correta. A conexão guarda a URL JDBC e a rede, e o secret guarda as credenciais. O crawler JDBC usa a conexão para chegar ao banco."
+          "text": "Expor o banco com um endereço IP público e gravar a senha na descrição do crawler",
+          "explanation": "Incorreta. Expõe o banco à internet e grava a credencial em texto."
         },
         {
           "id": "b",
-          "text": "Expor o banco com um endereço IP público e gravar a senha na descrição do crawler",
-          "explanation": "Incorreta. Expõe o banco à internet e grava a credencial em texto."
+          "text": "Criar uma conexão JDBC do Glue com a VPC, a subnet e o security group, e a senha em um secret do AWS Secrets Manager",
+          "explanation": "Correta. A conexão guarda a URL JDBC e a rede, e o secret guarda as credenciais. O crawler JDBC usa a conexão para chegar ao banco."
         },
         {
           "id": "c",
@@ -317,7 +317,7 @@
         }
       ],
       "correct": [
-        "a"
+        "b"
       ]
     },
     {
@@ -336,18 +336,18 @@
         },
         {
           "id": "b",
-          "text": "O security group da conexão permite tráfego de entrada dele mesmo, e a subnet tem rota para o S3 e para o Secrets Manager",
-          "explanation": "Correta. O Glue precisa dessa regra de auto referência, e a subnet precisa alcançar os serviços que o job usa, por endpoints ou por NAT."
-        },
-        {
-          "id": "c",
           "text": "O banco precisa ter o versionamento ativado",
           "explanation": "Incorreta. Versionamento é um recurso de buckets do S3, não de bancos relacionais."
         },
         {
-          "id": "d",
+          "id": "c",
           "text": "O banco precisa estar em uma subnet pública com IP público",
           "explanation": "Incorreta. O Glue alcança bancos privados por meio da conexão na VPC, e um IP público não é necessário."
+        },
+        {
+          "id": "d",
+          "text": "O security group da conexão permite tráfego de entrada dele mesmo, e a subnet tem rota para o S3 e para o Secrets Manager",
+          "explanation": "Correta. O Glue precisa dessa regra de auto referência, e a subnet precisa alcançar os serviços que o job usa, por endpoints ou por NAT."
         },
         {
           "id": "e",
@@ -357,7 +357,7 @@
       ],
       "correct": [
         "a",
-        "b"
+        "d"
       ]
     },
     {
@@ -371,27 +371,27 @@
       "options": [
         {
           "id": "a",
-          "text": "AWS Step Functions ou Amazon MWAA (Apache Airflow), que chamam cada etapa e controlam as dependências",
-          "explanation": "Correta. Esses serviços orquestram etapas com dependência entre elas, tentativas e monitoramento em um só lugar."
-        },
-        {
-          "id": "b",
           "text": "Três agendas independentes, uma para cada etapa, com horários espaçados",
           "explanation": "Incorreta. Não garante a ordem se uma etapa demorar mais que o esperado."
         },
         {
-          "id": "c",
+          "id": "b",
           "text": "Uma regra de Lifecycle do S3",
           "explanation": "Incorreta. O Lifecycle muda a classe ou expira objetos e não orquestra jobs."
         },
         {
-          "id": "d",
+          "id": "c",
           "text": "Uma partition projection",
           "explanation": "Incorreta. É um recurso do Athena para partições e não coordena etapas."
+        },
+        {
+          "id": "d",
+          "text": "AWS Step Functions ou Amazon MWAA (Apache Airflow), que chamam cada etapa e controlam as dependências",
+          "explanation": "Correta. Esses serviços orquestram etapas com dependência entre elas, tentativas e monitoramento em um só lugar."
         }
       ],
       "correct": [
-        "a"
+        "d"
       ]
     },
     {
