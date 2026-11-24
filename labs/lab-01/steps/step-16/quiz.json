@@ -11,13 +11,13 @@
       "options": [
         {
           "id": "a",
-          "text": "S3 Intelligent-Tiering",
-          "explanation": "Correta. Ela move cada objeto entre as camadas de acesso conforme o uso real, sem taxa de leitura, o que serve para padrões de acesso imprevisíveis."
+          "text": "S3 Standard-IA",
+          "explanation": "Incorreta. Ela cobra por GB lido e tem duração mínima de 30 dias. As imagens muito acessadas ficariam mais caras."
         },
         {
           "id": "b",
-          "text": "S3 Standard-IA",
-          "explanation": "Incorreta. Ela cobra por GB lido e tem duração mínima de 30 dias. As imagens muito acessadas ficariam mais caras."
+          "text": "S3 Intelligent-Tiering",
+          "explanation": "Correta. Ela move cada objeto entre as camadas de acesso conforme o uso real, sem taxa de leitura, o que serve para padrões de acesso imprevisíveis."
         },
         {
           "id": "c",
@@ -31,7 +31,7 @@
         }
       ],
       "correct": [
-        "a"
+        "b"
       ]
     },
     {
@@ -46,33 +46,33 @@
       "options": [
         {
           "id": "a",
-          "text": "Uma regra de Lifecycle com transição para S3 Glacier Instant Retrieval aos 30 dias",
-          "explanation": "Correta. O Glacier Instant Retrieval é para dados raramente acessados que precisam de leitura em milissegundos, e o Lifecycle faz a transição sem código."
-        },
-        {
-          "id": "b",
-          "text": "Na mesma regra de Lifecycle, a expiração dos objetos aos 365 dias",
-          "explanation": "Correta. A expiração do Lifecycle apaga os logs no fim da retenção, sem nenhum job."
-        },
-        {
-          "id": "c",
           "text": "Uma função Lambda agendada todo dia que copia os logs para o Glacier Instant Retrieval e apaga os originais",
           "explanation": "Incorreta. Funciona, mas exige código, agendamento e monitoramento para algo que o Lifecycle faz sozinho."
         },
         {
-          "id": "d",
+          "id": "b",
           "text": "Uma regra de Lifecycle com transição para S3 Glacier Deep Archive aos 30 dias",
           "explanation": "Incorreta. O Deep Archive exige restaurar os objetos antes de ler, o que leva horas."
         },
         {
-          "id": "e",
+          "id": "c",
+          "text": "Uma regra de Lifecycle com transição para S3 Glacier Instant Retrieval aos 30 dias",
+          "explanation": "Correta. O Glacier Instant Retrieval é para dados raramente acessados que precisam de leitura em milissegundos, e o Lifecycle faz a transição sem código."
+        },
+        {
+          "id": "d",
           "text": "Ativar o versionamento no bucket",
           "explanation": "Incorreta. O versionamento protege contra exclusão acidental, mas não muda a classe nem apaga dados antigos."
+        },
+        {
+          "id": "e",
+          "text": "Na mesma regra de Lifecycle, a expiração dos objetos aos 365 dias",
+          "explanation": "Correta. A expiração do Lifecycle apaga os logs no fim da retenção, sem nenhum job."
         }
       ],
       "correct": [
-        "a",
-        "b"
+        "c",
+        "e"
       ]
     },
     {
@@ -87,27 +87,27 @@
       "options": [
         {
           "id": "a",
-          "text": "Em bucket versionado, a expiração cria delete markers e as versões ficam noncurrent; falta uma ação NoncurrentVersionExpiration na regra",
-          "explanation": "Correta. A expiração da versão atual só cria o delete marker. As versões antigas continuam ocupando espaço até uma ação de exclusão de versões antigas."
-        },
-        {
-          "id": "b",
           "text": "A regra de Lifecycle só roda quando o versionamento está suspenso; é preciso suspender o versionamento",
           "explanation": "Incorreta. As regras de Lifecycle funcionam em buckets versionados. Suspender o versionamento não apaga as versões que já existem."
         },
         {
-          "id": "c",
+          "id": "b",
           "text": "O Lifecycle não funciona com prefixos; é preciso aplicar a regra ao bucket inteiro",
           "explanation": "Incorreta. Filtrar por prefixo é o uso mais comum do Lifecycle."
         },
         {
-          "id": "d",
+          "id": "c",
           "text": "Os objetos foram para o Glacier e a listagem não mostra objetos arquivados",
           "explanation": "Incorreta. A regra só tem expiração, sem transição, e objetos arquivados aparecem na listagem normal."
+        },
+        {
+          "id": "d",
+          "text": "Em bucket versionado, a expiração cria delete markers e as versões ficam noncurrent; falta uma ação NoncurrentVersionExpiration na regra",
+          "explanation": "Correta. A expiração da versão atual só cria o delete marker. As versões antigas continuam ocupando espaço até uma ação de exclusão de versões antigas."
         }
       ],
       "correct": [
-        "a"
+        "d"
       ]
     },
     {
@@ -160,18 +160,18 @@
         },
         {
           "id": "b",
-          "text": "Uma role do IAM que o S3 assume para ler da origem e gravar no destino",
-          "explanation": "Correta. A regra de replicação informa a role com as permissões de leitura na origem e de replicação no destino."
-        },
-        {
-          "id": "c",
           "text": "O S3 Object Lock ativado no bucket de destino",
           "explanation": "Incorreta. O Object Lock é opcional e não é exigido pela replicação."
         },
         {
-          "id": "d",
+          "id": "c",
           "text": "Os dois buckets na mesma Region",
           "explanation": "Incorreta. Na mesma Region, a replicação é a SRR. A CRR é justamente entre Regions diferentes."
+        },
+        {
+          "id": "d",
+          "text": "Uma role do IAM que o S3 assume para ler da origem e gravar no destino",
+          "explanation": "Correta. A regra de replicação informa a role com as permissões de leitura na origem e de replicação no destino."
         },
         {
           "id": "e",
@@ -181,7 +181,7 @@
       ],
       "correct": [
         "a",
-        "b"
+        "d"
       ]
     },
     {
@@ -195,18 +195,18 @@
       "options": [
         {
           "id": "a",
-          "text": "S3 Object Lock em modo compliance, com retenção de 7 anos",
-          "explanation": "Correta. No modo compliance, nenhuma versão pode ser apagada ou alterada até o fim da retenção, por nenhum usuário, inclusive o root."
-        },
-        {
-          "id": "b",
           "text": "S3 Object Lock em modo governance, com retenção de 7 anos",
           "explanation": "Incorreta. No modo governance, usuários com a permissão s3:BypassGovernanceRetention podem remover a trava."
         },
         {
-          "id": "c",
+          "id": "b",
           "text": "Versionamento com MFA Delete",
           "explanation": "Incorreta. O MFA Delete dificulta a exclusão de versões, mas quem tem o MFA do root ainda pode apagar."
+        },
+        {
+          "id": "c",
+          "text": "S3 Object Lock em modo compliance, com retenção de 7 anos",
+          "explanation": "Correta. No modo compliance, nenhuma versão pode ser apagada ou alterada até o fim da retenção, por nenhum usuário, inclusive o root."
         },
         {
           "id": "d",
@@ -215,7 +215,7 @@
         }
       ],
       "correct": [
-        "a"
+        "c"
       ]
     },
     {
@@ -230,13 +230,13 @@
       "options": [
         {
           "id": "a",
-          "text": "Apagar cada versão do objeto informando o VersionId, e também o delete marker, se houver",
-          "explanation": "Correta. Em bucket versionado, só a exclusão com VersionId remove os dados de forma definitiva."
+          "text": "Executar aws s3 rm no objeto",
+          "explanation": "Incorreta. Sem VersionId, o S3 só cria um delete marker, e as três versões com os dados continuam guardadas."
         },
         {
           "id": "b",
-          "text": "Executar aws s3 rm no objeto",
-          "explanation": "Incorreta. Sem VersionId, o S3 só cria um delete marker, e as três versões com os dados continuam guardadas."
+          "text": "Apagar cada versão do objeto informando o VersionId, e também o delete marker, se houver",
+          "explanation": "Correta. Em bucket versionado, só a exclusão com VersionId remove os dados de forma definitiva."
         },
         {
           "id": "c",
@@ -250,7 +250,7 @@
         }
       ],
       "correct": [
-        "a"
+        "b"
       ]
     },
     {
@@ -265,27 +265,27 @@
       "options": [
         {
           "id": "a",
-          "text": "Uma S3 Event Notification para eventos de criação de objetos, com prefixo estoque/ e sufixo .csv, tendo a Lambda como destino",
-          "explanation": "Correta. A notificação chama a Lambda na hora, com filtro por prefixo e sufixo, sem agendamento nem código de listagem."
-        },
-        {
-          "id": "b",
           "text": "Uma regra do EventBridge Scheduler que chama a Lambda a cada 5 minutos para listar os arquivos novos",
           "explanation": "Incorreta. Exige controlar o que já foi processado e adiciona até 5 minutos de atraso."
         },
         {
-          "id": "c",
+          "id": "b",
           "text": "Um relatório diário do S3 Inventory com a lista de objetos",
           "explanation": "Incorreta. O Inventory é gerado uma vez por dia ou por semana, não serve para processar na chegada."
         },
         {
-          "id": "d",
+          "id": "c",
           "text": "Uma trilha do AWS CloudTrail com eventos de dados do bucket, lida pela Lambda a cada hora",
           "explanation": "Incorreta. O CloudTrail registra as chamadas para auditoria e não é o mecanismo de gatilho mais simples nem o mais rápido."
+        },
+        {
+          "id": "d",
+          "text": "Uma S3 Event Notification para eventos de criação de objetos, com prefixo estoque/ e sufixo .csv, tendo a Lambda como destino",
+          "explanation": "Correta. A notificação chama a Lambda na hora, com filtro por prefixo e sufixo, sem agendamento nem código de listagem."
         }
       ],
       "correct": [
-        "a"
+        "d"
       ]
     },
     {
@@ -333,33 +333,33 @@
       "options": [
         {
           "id": "a",
-          "text": "Tornar o processamento idempotente, gravando o resultado em uma chave fixa derivada do arquivo de origem",
-          "explanation": "Correta. O S3 entrega eventos pelo menos uma vez. Com saída idempotente, processar de novo não duplica os totais."
-        },
-        {
-          "id": "b",
-          "text": "Configurar uma on-failure destination ou uma fila de mensagens com falha (DLQ) para as invocações assíncronas",
-          "explanation": "Correta. Depois das novas tentativas automáticas, o evento com falha fica guardado para análise e reprocessamento."
-        },
-        {
-          "id": "c",
           "text": "Aumentar o tempo limite da função para 30 minutos",
           "explanation": "Incorreta. O limite máximo da Lambda é de 15 minutos, e tempo maior não resolve duplicidade nem perda de eventos."
         },
         {
-          "id": "d",
+          "id": "b",
+          "text": "Tornar o processamento idempotente, gravando o resultado em uma chave fixa derivada do arquivo de origem",
+          "explanation": "Correta. O S3 entrega eventos pelo menos uma vez. Com saída idempotente, processar de novo não duplica os totais."
+        },
+        {
+          "id": "c",
           "text": "Gravar o resultado no mesmo prefixo que dispara o evento, para manter tudo junto",
           "explanation": "Incorreta. A função seria chamada de novo pelo próprio resultado, criando um laço de invocações."
         },
         {
-          "id": "e",
+          "id": "d",
           "text": "Pedir ao S3 que entregue os eventos em ordem e exatamente uma vez",
           "explanation": "Incorreta. As S3 Event Notifications não oferecem entrega exatamente uma vez nem ordem garantida."
+        },
+        {
+          "id": "e",
+          "text": "Configurar uma on-failure destination ou uma fila de mensagens com falha (DLQ) para as invocações assíncronas",
+          "explanation": "Correta. Depois das novas tentativas automáticas, o evento com falha fica guardado para análise e reprocessamento."
         }
       ],
       "correct": [
-        "a",
-        "b"
+        "b",
+        "e"
       ]
     },
     {
@@ -373,18 +373,18 @@
       "options": [
         {
           "id": "a",
-          "text": "Criar um S3 Access Point para cada time, cada um com a sua política",
-          "explanation": "Correta. Cada Access Point tem nome e política próprios, e a bucket policy só delega o acesso a eles."
-        },
-        {
-          "id": "b",
           "text": "Criar um usuário do IAM por time e distribuir chaves de acesso",
           "explanation": "Incorreta. Chaves de longa duração aumentam o risco e não simplificam a política do bucket."
         },
         {
-          "id": "c",
+          "id": "b",
           "text": "Reativar as ACLs dos objetos e dar permissão objeto por objeto",
           "explanation": "Incorreta. A AWS recomenda manter as ACLs desligadas, e gerenciar permissão por objeto é ainda mais difícil."
+        },
+        {
+          "id": "c",
+          "text": "Criar um S3 Access Point para cada time, cada um com a sua política",
+          "explanation": "Correta. Cada Access Point tem nome e política próprios, e a bucket policy só delega o acesso a eles."
         },
         {
           "id": "d",
@@ -393,7 +393,7 @@
         }
       ],
       "correct": [
-        "a"
+        "c"
       ]
     },
     {
@@ -407,23 +407,23 @@
       "options": [
         {
           "id": "a",
-          "text": "Um gateway endpoint do S3 na VPC e uma bucket policy que nega requisições cuja aws:SourceVpce seja diferente do id desse endpoint",
-          "explanation": "Correta. O tráfego sai da VPC pelo endpoint, sem internet, e a bucket policy recusa qualquer outro caminho."
-        },
-        {
-          "id": "b",
-          "text": "Um S3 Access Point com origem de rede VPC, usado pelos jobs para ler os dados",
-          "explanation": "Correta. Um Access Point com origem VPC só aceita requisições daquela VPC."
-        },
-        {
-          "id": "c",
           "text": "Ativar o Block Public Access no bucket",
           "explanation": "Incorreta. Ele impede acesso público, mas não limita o acesso de principais autorizados a uma VPC."
         },
         {
-          "id": "d",
+          "id": "b",
+          "text": "Um gateway endpoint do S3 na VPC e uma bucket policy que nega requisições cuja aws:SourceVpce seja diferente do id desse endpoint",
+          "explanation": "Correta. O tráfego sai da VPC pelo endpoint, sem internet, e a bucket policy recusa qualquer outro caminho."
+        },
+        {
+          "id": "c",
           "text": "Associar um security group ao bucket",
           "explanation": "Incorreta. Buckets do S3 não têm security groups."
+        },
+        {
+          "id": "d",
+          "text": "Um S3 Access Point com origem de rede VPC, usado pelos jobs para ler os dados",
+          "explanation": "Correta. Um Access Point com origem VPC só aceita requisições daquela VPC."
         },
         {
           "id": "e",
@@ -432,8 +432,8 @@
         }
       ],
       "correct": [
-        "a",
-        "b"
+        "b",
+        "d"
       ]
     }
   ]
