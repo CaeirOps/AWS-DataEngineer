@@ -3,7 +3,10 @@
 Para cada regra de P1 há um exemplo que passa (o módulo válido do construtor) e
 um que falha (um defeito injetado). Os testes não usam AWS nem rede.
 """
+import ast
 import importlib.util
+import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -167,6 +170,58 @@ def test_main_com_modulo_ausente_sai_com_1_e_cita_o_modulo(tmp_path, capsys):
 def test_main_com_argumento_desconhecido_sai_com_2(capsys):
     assert lint.main(["--nao-existe"]) == 2
     capsys.readouterr()
+
+
+# ---- dependências e marcadores (Requirements 2.6 e 3.5) -------------------------
+
+_FALLBACK_STDLIB = {
+    "__future__", "argparse", "ast", "collections", "dataclasses", "fractions", "json", "pathlib",
+    "re", "sys", "typing", "urllib", "os", "enum", "functools", "itertools", "hashlib", "math",
+}
+_STDLIB = set(getattr(sys, "stdlib_module_names", _FALLBACK_STDLIB)) | {"__future__"}
+_LOCAL_ALLOWED = {"app.quiz", "app.errors"}
+
+
+def _imported_modules(path):
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0, f"{path.name}: import relativo"
+            found.append(node.module)
+    return found
+
+
+@pytest.mark.parametrize("relative", ["scripts/lint_content.py", "app/quiz.py", "app/errors.py"])
+def test_modulos_do_lint_importam_so_a_biblioteca_padrao(relative):
+    for name in _imported_modules(ROOT / relative):
+        top = name.split(".")[0]
+        assert top in _STDLIB or name in _LOCAL_ALLOWED, f"{relative} importa {name}"
+
+
+def _js_callouts():
+    source = (ROOT / "app" / "static" / "js" / "markdown.js").read_text(encoding="utf-8")
+    block = re.search(r"export const CALLOUTS = Object\.freeze\(\{(.*?)\}\)", source, re.S)
+    assert block, "CALLOUTS não encontrado em markdown.js"
+    return dict(re.findall(r'([A-Z]+)\s*:\s*"([^"]+)"', block.group(1)))
+
+
+def test_lint_aceita_exatamente_os_marcadores_do_renderizador():
+    js = _js_callouts()
+    assert js and dict(lint.CALLOUTS) == js
+
+
+def test_lint_aceita_cada_marcador_do_renderizador_e_recusa_outro(tmp_path):
+    labs = build_labs(tmp_path)
+    content = labs / "lab-01" / "steps" / "step-01" / "content.md"
+    original = content.read_text(encoding="utf-8")
+    for marker in _js_callouts():
+        content.write_text(original + f"\n> [!{marker}]\n> texto\n", encoding="utf-8")
+        assert lint.lint_module(labs, "lab-01") == [], marker
+    content.write_text(original + "\n> [!NOTE]\n> texto\n", encoding="utf-8")
+    assert _rules(lint.lint_module(labs, "lab-01")) == {"DESTAQUE"}
 
 
 def test_linha_de_violacao_nao_comeca_com_comando_de_workflow():
