@@ -77,6 +77,47 @@ O Simulado sorteia questões das Verificações de conhecimento de todos os mód
 
 ---
 
+## Validações automáticas de qualidade
+
+Duas verificações protegem o conteúdo dos Módulos 00, 01 e 02. A decisão está no ADR-0014 (`docs/adr/`). Use sempre o Python do ambiente virtual do repositório (`.venv/bin/python`), criado como descrito no `CONTRIBUTING.md`.
+
+### Lint de conteúdo
+
+```
+.venv/bin/python scripts/lint_content.py
+```
+
+O lint usa só a biblioteca padrão, não chama a AWS nem a rede e confere `metadata.json`, imagens, links de preços, ausência de valores em USD, Destaques e o formato do quiz. Ele também exige que cada explicação do quiz comece com "Correta." ou "Incorreta." e que, em cada módulo, no máximo 40% das questões tenham a resposta correta na mesma posição. Cada Violação sai em uma linha com arquivo, linha, regra e mensagem, e o código de saída é diferente de zero se houver alguma.
+
+O mesmo lint roda como testes no job `tests` do CI, que é check obrigatório. Um PR com Violação não é integrado.
+
+### Teste e2e na conta AWS
+
+```
+.venv/bin/python scripts/e2e_modulo.py 01
+.venv/bin/python scripts/e2e_modulo.py 02
+```
+
+O e2e percorre as práticas de **um** módulo por execução (01 ou 02) na sua conta AWS. Ele é **manual** e **não roda no CI**. Em cada prática, a validação é acionada antes da ação (precisa reprovar) e depois dela (precisa aprovar), pela trilha CLI. Essa exigência vem do ADR-0011 e do item 2 da issue #24. O step opcional de replicação entre Regions do Módulo 01 fica de fora.
+
+Como a execução se comporta:
+
+1. **Pré-condições.** O script confere, antes de criar qualquer coisa, a porta 5052, o Docker e as credenciais do profile em `AWS_PROFILE`. Chaves de longa duração são recusadas. Use AWS IAM Identity Center (SSO) ou `aws login`. O script imprime só a conta, a Region e o profile, nunca credenciais. Ele precisa do `boto3`, que já está no ambiente virtual do repositório.
+2. **Aviso de custo e confirmação.** O script mostra os serviços cobrados e os links oficiais de preços do módulo, sem valores em USD, e só continua se você digitar `sim`. Qualquer outra resposta encerra a execução sem criar recurso.
+3. **Plataforma isolada.** O e2e sobe a plataforma na porta 5052, em um projeto Compose próprio (`workshop-e2e`), para não interferir nos containers que você já usa.
+4. **Recursos já existentes.** Se a conta já tiver os nomes fixos que o módulo cria (por exemplo, o Access Point `analytics`), o script recusa a execução e informa como removê-los. Ele só apaga o que criou.
+5. **Teardown e conferência de Sobras.** Ao terminar, com sucesso, falha ou Ctrl+C, o script remove a infraestrutura pela API da plataforma, confere na conta se algo sobrou e derruba os containers. Cada Sobra é listada com tipo, identificador e o comando de remoção manual. Sem Sobras, o script imprime "Nenhuma Sobra encontrada.".
+
+O código de saída é 0 quando todos os steps passam e não há Sobras. Os demais valores indicam o motivo: 1 (step ou deploy falhou), 2 (argumento inválido), 3 (pré-condição não atendida), 4 (Sobras), 5 (custo não confirmado) e 130 (Ctrl+C).
+
+Quando o `scenario.md` de uma prática mudar, a solução de referência dela no `scripts/e2e_modulo.py` precisa mudar junto.
+
+### Conferência semanal de links
+
+O workflow `.github/workflows/links.yml` confere os links externos dos Módulos 00, 01 e 02 toda semana e também pode ser acionado manualmente. Ele roda sem credenciais, é independente do CI e **não bloqueia PR**: se um link quebrar, a execução falha e lista a URL e o arquivo de origem. Para rodar a mesma conferência na sua máquina, use `.venv/bin/python scripts/check_links.py`.
+
+---
+
 ## Pré-requisitos
 
 - Conta AWS própria, com acesso administrativo
