@@ -244,6 +244,18 @@ def test_labs_reais_nao_tem_violacao_de_lint():
     """
     violations = lint.lint_all(ROOT / "labs", lint.TARGET_MODULES)
     assert not violations, "Violações de conteúdo:\n" + "\n".join(v.format() for v in violations)
+
+
+# ---- convenção documentada no CONTRIBUTING.md (Requirement 5.4) ----------------
+def test_contributing_documenta_correta_e_incorreta_em_como_escrever_um_modulo():
+    texto = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    inicio = texto.index("## Como escrever um módulo")
+    proximo = re.search(r"^## ", texto[inicio + 1:], flags=re.MULTILINE)
+    secao = texto[inicio:inicio + 1 + proximo.start()] if proximo else texto[inicio:]
+    assert "Correta." in secao
+    assert "Incorreta." in secao
+
+
 # ---- nota inalterada por questão nos quizzes reais (Requirement 6.5) -----------
 # Temporário: compara com a release de referência e pode ser removido depois do merge.
 REFERENCE = "origin/release/v0.3.0"
