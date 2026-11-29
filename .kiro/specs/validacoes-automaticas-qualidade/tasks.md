@@ -279,34 +279,35 @@ O lint de conteúdo roda como testes pytest dentro do job `tests` do CI, que já
     - _Requirements: 10.4, 10.5, 10.6, 11.6_
 
 - [ ] 10. Validações finais
-  - [ ] 10.1 Executar a suíte pytest completa
+  - [x] 10.1 Executar a suíte pytest completa
     - `env -u WORKSHOP_PORT .venv/bin/python -m pytest tests -q -rs`
     - _Requirements: 3.2, 6.7_
-  - [ ] 10.2 Executar os testes de JavaScript
+  - [x] 10.2 Executar os testes de JavaScript
     - `node --test "tests/js/*.test.mjs"`
     - _Requirements: 6.7_
-  - [ ] 10.3 Executar o lint de conteúdo nos módulos reais
+  - [x] 10.3 Executar o lint de conteúdo nos módulos reais
     - `.venv/bin/python scripts/lint_content.py` deve sair com 0
     - _Requirements: 2.4, 5.5, 6.3_
-  - [ ] 10.4 Conferir que o CI não mudou
+  - [x] 10.4 Conferir que o CI não mudou
     - `git diff origin/release/v0.3.0 -- .github/workflows/ci.yml` deve ficar vazio e `.github/workflows/links.yml` deve ser o único workflow novo
     - _Requirements: 3.4, 4.4_
   - [ ] 10.5 Conferir os commits da entrega
     - Árvore de trabalho limpa; cada commit segue Conventional Commits e tem `Signed-off-by`; commitar o que faltar com `git commit -s`
     - _Requirements: 12.5_
-  - [ ] 10.6 Executar `scripts/check_dco.py`
+  - [x] 10.6 Executar `scripts/check_dco.py`
     - `python3 scripts/check_dco.py origin/release/v0.3.0..HEAD` deve sair com 0
     - _Requirements: 12.5_
-  - [ ] 10.7 Executar o gitleaks
+  - [x] 10.7 Executar o gitleaks
     - `gitleaks git --config .gitleaks.toml --redact --verbose --log-opts="origin/release/v0.3.0..HEAD" .` sem achados; se o binário não estiver instalado, usar a versão 8.30.1 do CI com checksum conferido, ou a imagem oficial em Docker
     - _Requirements: 12.5_
 
 - [ ] 11. Pull request para `release/v0.3.0`
-  - [ ] 11.1 Rebasear a branch sobre `origin/release/v0.3.0`
+  - Nota (Kiro Web, 2026-11-29): rebase feito sobre a release com o ADR-0015. Ajustes decorrentes: `test_ci_content_lint` aceita `pytest tests` (ADR-0015) ou `tests/unit`; `test_lint_content` e `test_e2e_modulo` registram o módulo em `sys.modules` antes do `exec_module` (exigência do `@dataclass`); falso positivo `generic-api-key` do gitleaks em `scripts/e2e_modulo.py` corrigido no commit de origem, sem mudar o `.gitleaks.toml`. Verificado: pytest com 815 aprovados (Python 3.11 e 3.14; o CI usa 3.15, a confirmar no CI), `node --test` com 78, lint sem violação, DCO válido e gitleaks 8.30.1 sem achados. Faltam 8, 9, 10.5 e 11.3 a 11.5.
+  - [x] 11.1 Rebasear a branch sobre `origin/release/v0.3.0`
     - Rodar `git fetch origin` e `git rebase origin/release/v0.3.0` antes de abrir o PR
     - Em conflito em um arquivo de `.kiro/specs/` (por exemplo, `aws-data-engineer-workshop/tasks.md`, que a sessão do Módulo 03 também edita), resolver preservando as linhas que já existem na release, sem apagar nem reescrever as da sessão do Módulo 03
     - _Requirements: 12.3, 12.4_
-  - [ ] 11.2 Revalidar depois do rebase
+  - [x] 11.2 Revalidar depois do rebase
     - Repetir `env -u WORKSHOP_PORT .venv/bin/python -m pytest tests -q -rs`, `.venv/bin/python scripts/lint_content.py` e `python3 scripts/check_dco.py origin/release/v0.3.0..HEAD`; conferir que `.github/workflows/ci.yml` continua igual ao de `origin/release/v0.3.0`
     - _Requirements: 3.4, 12.3, 12.5_
   - [ ] 11.3 Registrar no corpo do PR que o `links.yml` só poderá ser executado depois de chegar à `main`
