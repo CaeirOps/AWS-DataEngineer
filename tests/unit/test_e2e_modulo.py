@@ -350,6 +350,26 @@ def test_sem_docker_avisa_que_container_e_gateway_nao_sao_exercitados(e2e, monke
     assert any("ADR-0015" in t and "gateway" in t for t in saida)
 
 
+def _main_sem_docker(e2e, monkeypatch, env):
+    saida = []
+    monkeypatch.setattr(
+        e2e, "build_deps",
+        lambda lab, env, sem_docker=False: e2e.Deps(out=saida.append, check_port=lambda _p: False, env=env),
+    )
+    e2e.main(["--sem-docker", "01"], env=env)
+    return saida
+
+
+def test_sem_docker_com_chaves_no_ambiente_avisa_na_partida_que_nao_renova(e2e, monkeypatch):
+    saida = _main_sem_docker(e2e, monkeypatch, {"AWS_ACCESS_KEY_ID": "AKIAFAKE"})
+    assert e2e.NO_REFRESH_NOTICE in saida
+
+
+def test_sem_docker_sem_chaves_no_ambiente_nao_avisa_de_renovacao(e2e, monkeypatch):
+    saida = _main_sem_docker(e2e, monkeypatch, {"AWS_PROFILE": "sso"})
+    assert e2e.NO_REFRESH_NOTICE not in saida
+
+
 # (h) o modo Docker padrão não muda
 def test_build_deps_padrao_usa_docker(e2e, monkeypatch):
     e2e._ensure_repo_on_path()

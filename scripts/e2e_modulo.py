@@ -2264,6 +2264,8 @@ def main(
         deps.env = environment
     if sem_docker:
         _say(deps, NO_DOCKER_NOTICE)
+        if has_env_credentials(deps.env if deps.env is not None else environment):
+            _say(deps, NO_REFRESH_NOTICE)
     return run_e2e(lab_id, deps)
 
 

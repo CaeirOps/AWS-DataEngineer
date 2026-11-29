@@ -302,7 +302,7 @@ Valores aceitos: `01`, `1`, `lab-01`, `02`, `2`, `lab-02`. Não há opção para
 - `LocalPlatform` inicia `app.server:create_app` com `werkzeug.serving.make_server('127.0.0.1', 5052, ...)`, nunca em `0.0.0.0`. O ambiente do filho é mínimo (`PATH`, `HOME`, proxy e CA), mais `WORKSHOP_PORT`, `WORKSHOP_PROGRESS_FILE` em diretório temporário, `AWS_DEFAULT_REGION`, arquivos de credenciais e config apontando para `os.devnull`, metadados EC2 desligados e as variáveis de `host_credentials.to_environment`, que inclui `WORKSHOP_CREDENTIALS_EXPIRATION`.
 - A prontidão vem de `GET /health` com limite de 60 s. Se o processo morrer ou o limite estourar, o filho é parado e as últimas linhas do log saem mascaradas.
 - O filho roda com `start_new_session` (em Windows, novo grupo de processos), então o Ctrl+C do terminal atinge só o script. `down()` é idempotente: `terminate`, depois `kill` se passar de 10 s, e remove o diretório temporário. O `finally` de `run_e2e` o chama, inclusive após `KeyboardInterrupt`.
-- `refresh()` resolve as credenciais de novo e reinicia o processo, sem derrubar o servidor atual se a renovação falhar.
+- `refresh()` resolve as credenciais de novo e reinicia o processo, sem derrubar o servidor atual se a renovação falhar. Com chaves no ambiente não há renovação: `main` emite `NO_REFRESH_NOTICE` na partida, junto de `NO_DOCKER_NOTICE`, e `refresh()` repete o aviso sem reiniciar o filho.
 
 #### Códigos de saída
 
