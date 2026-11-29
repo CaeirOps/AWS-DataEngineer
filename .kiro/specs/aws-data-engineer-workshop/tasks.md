@@ -771,6 +771,9 @@ Princípio: "security first", seguindo as recomendações de segurança do GitHu
     - Apresentar o módulo pronto ao mantenedor e aguardar a aprovação antes do próximo módulo
     - _Requirements: 7.1, 7.3, 19.4_
 
+
+Parte 2B: validações automáticas, ver o spec validacoes-automaticas-qualidade e a issue #24.
+
 - [ ] 19. Módulo 03 - Athena e SQL analítico (D3)
   - [ ] 19.1 Checkpoint de proposta do Módulo 03
     - Apresentar ao mantenedor: cenário da AnyCompany, roteiro de teoria e práticas, skills cobertas (conforme a Matriz de cobertura), serviços AWS, práticas opcionais e custo previsto
