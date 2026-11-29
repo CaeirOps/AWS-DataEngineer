@@ -4,6 +4,7 @@ O lint roda como testes pytest dentro do job `tests`, que já é check obrigató
 Por isso o `ci.yml` não ganha job novo, e o teste e2e (manual) nunca roda no CI.
 """
 
+import re
 from pathlib import Path
 
 import yaml
@@ -45,9 +46,10 @@ def test_nao_ha_job_de_lint_de_conteudo():
 def test_job_tests_continua_chamando_tests_unit():
     passos = _jobs()["tests"]["steps"]
     comandos = [str(p.get("run", "")) for p in passos]
-    assert any("pytest" in c and "tests/unit" in c for c in comandos), (
-        "o job tests deve executar pytest sobre tests/unit, onde roda o lint de conteúdo"
-    )
+    # `pytest tests` (ADR-0015) inclui tests/unit, onde roda o lint de conteúdo.
+    assert any(
+        "pytest" in c and re.search(r"\btests(/unit)?(\s|$)", c) for c in comandos
+    ), "o job tests deve executar pytest sobre tests ou tests/unit, onde roda o lint de conteúdo"
 
 
 def test_nenhum_job_chama_e2e_modulo():

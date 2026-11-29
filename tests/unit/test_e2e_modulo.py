@@ -22,6 +22,7 @@ def e2e():
         sys.path.insert(0, str(ROOT))
     spec = importlib.util.spec_from_file_location("e2e_modulo", ROOT / "scripts" / "e2e_modulo.py")
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # o @dataclass consulta sys.modules ao resolver anotações
     spec.loader.exec_module(module)
     return module
 

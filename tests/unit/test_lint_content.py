@@ -20,6 +20,7 @@ from tests.unit.lint_content_builder import DEFECTS, LAB_IDS, build_labs
 ROOT = Path(__file__).resolve().parents[2]
 _SPEC = importlib.util.spec_from_file_location("lint_content", ROOT / "scripts" / "lint_content.py")
 lint = importlib.util.module_from_spec(_SPEC)
+sys.modules[_SPEC.name] = lint  # o @dataclass consulta sys.modules ao resolver anotações
 _SPEC.loader.exec_module(lint)
 
 
