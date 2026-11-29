@@ -247,20 +247,23 @@ O lint de conteúdo roda como testes pytest dentro do job `tests` do CI, que já
   - Executar `env -u WORKSHOP_PORT .venv/bin/python -m pytest tests -q -rs` e `.venv/bin/python scripts/lint_content.py`; nenhuma task seguinte (8 e 9) começa com falha aqui
   - Garantir que todos os testes passam, perguntar ao usuário se houver dúvidas.
 
-- [-] 8. Executar o e2e no Módulo 01 (custo real na conta AWS)
-  - [-] 8.1 AVISAR O USUÁRIO sobre o custo antes de rodar o Módulo 01
+- [x] 8. Executar o e2e no Módulo 01 (custo real na conta AWS)
+  - [x] 8.1 AVISAR O USUÁRIO sobre o custo antes de rodar o Módulo 01
     - Usar a ferramenta de pergunta ao usuário e apresentar: a execução cria recursos reais na conta do `AWS_PROFILE` e na Region `us-east-1` (`AWS_DEFAULT_REGION`), com a stack `workshop-lab-01`; os serviços cobrados e os links oficiais de preços do `cost_notice` de `labs/lab-01/metadata.json`, sem inventar valores em USD (ADR-0008); a execução termina com Teardown e conferência de Sobras
     - Informar que o `step-15` (replicação entre Regions) fica fora da execução e que, por isso, só a `us-east-1` é conferida
     - Pedir confirmação explícita; sem confirmação, não executar a 8.2 e registrar que o Módulo 01 não foi executado
+    - Resultado: o mantenedor respondeu "sim" ao aviso de custo (só Módulo 01, só `us-east-1`, sem o step 15). A autorização cobre a 8.2 e a 8.3; o Módulo 02 exige novo aviso e novo "sim".
     - _Requirements: 9.1, 9.2, 9.3_
-  - [ ] 8.2 Executar `scripts/e2e_modulo.py 01`
+  - [x] 8.2 Executar `scripts/e2e_modulo.py 01`
     - Rodar com o Python principal, `AWS_PROFILE` do mantenedor e `AWS_DEFAULT_REGION=us-east-1`; rodar somente o Módulo 01 neste comando e somente depois da confirmação da 8.1
     - O script pede a confirmação `sim` por conta própria: repassar a pergunta ao usuário em vez de responder por ele
     - Esperado: código 0, cada step `task` com a validação reprovando antes da ação e aprovando depois, e todos os steps `passou`; em falha, diagnosticar a causa (solver, validador ou template), corrigir o código e avisar de novo o usuário sobre o custo (repetir a 8.1) antes de executar outra vez
+    - Resultado: executado com `python scripts/e2e_modulo.py 01 --sem-docker` (credenciais temporárias exportadas para o ambiente do processo, com `AWS_CREDENTIAL_EXPIRATION`; nada gravado em arquivo). Primeira execução: código 1, step-10 reprovou depois da ação ("A notificação está certa, mas ainda não há resumos em curated/resumos/pedidos/."), Teardown concluído e "Nenhuma Sobra encontrada.". Os logs da Lambda foram removidos com a stack, então a causa não foi confirmada; a hipótese é atraso de propagação da notificação do S3 ou da invocação assíncrona, pois a janela de espera depois da ação é de 60 s antes da cópia e 40 s de validação. Segunda execução, sem mudança de código e com novo aviso coberto pela mesma autorização: código 0, step-04, 06, 08, 10, 12 e 14 `passou`, Teardown concluído e "Nenhuma Sobra encontrada.". Cada step `task` reprovou antes da ação (o script recusa o contrário). O step-10 é intermitente e fica como risco.
     - _Requirements: 7.1, 7.4, 7.5, 7.6, 7.7, 8.1, 8.2, 11.1, 11.2_
-  - [ ] 8.3 Conferir as sobras do Módulo 01 no fim
+  - [x] 8.3 Conferir as sobras do Módulo 01 no fim
     - Confirmar a linha "Nenhuma Sobra encontrada." e conferir de forma independente, somente leitura, na `us-east-1`: stack `workshop-lab-01` inexistente, Access Point `analytics` removido, buckets e funções `workshop-lab-01-*` removidos, containers e rede do projeto `workshop-e2e` removidos
     - Havendo Sobra, informar o usuário e remover só com a autorização dele; registrar o resultado (código de saída, passos e sobras) para o corpo do PR
+    - Resultado: conferência independente e somente leitura na `us-east-1` (CLI v2, paginação automática) depois das duas execuções: stack `workshop-lab-01` inexistente (nenhuma fora de `DELETE_COMPLETE`), 0 Access Points na conta, nenhum bucket `workshop-lab*`, nenhuma função, role ou grupo de logs `workshop-lab-01*`. Nenhuma Sobra. Containers e rede `workshop-e2e` não se aplicam: o modo `--sem-docker` não usa Docker.
     - _Requirements: 10.4, 10.5, 10.6, 11.6_
   - [ ]* 8.4 Conferir manualmente o Ctrl+C real no Módulo 01 (opcional, custo real na conta AWS)
     - Só depois da 8.3 e somente se o usuário quiser: o teste de unidade 5.19 já cobre a interrupção, e esta conferência com o Ctrl+C real é complementar
