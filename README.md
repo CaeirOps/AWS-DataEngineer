@@ -106,6 +106,14 @@ O `python start.py` lê o profile escolhido (`AWS_PROFILE`, padrão `default`), 
 
 ---
 
+## Problemas comuns
+
+- **A porta 5000 já está em uso.** No macOS, o AirPlay Receiver usa a porta 5000. Escolha outra porta ao iniciar: `WORKSHOP_PORT=5050 python start.py`, e abra `http://localhost:5050`.
+- **Sessão AWS expirada.** Renove o login no seu computador (`aws sso login --profile <profile>` ou `aws login`) e rode `python start.py --refresh`.
+- **Os recursos não aparecem no console.** Confira se o console está na mesma Region usada pelo workshop (`AWS_DEFAULT_REGION` ao rodar o `start.py`, por padrão `us-east-1`).
+
+---
+
 ## Segurança
 
 - Suas credenciais de longa duração ficam no host. O container recebe apenas credenciais temporárias, por variável de ambiente, e não há volume de credenciais.

@@ -21,6 +21,7 @@ Veja o [fluxo de trabalho (gitflow)](../README.md#fluxo-de-trabalho-gitflow). De
 - [ ] Todos os commits têm assinatura DCO (`git commit -s`).
 - [ ] Os testes passam localmente (`python -m pytest tests -q` e `node --test "tests/js/*.test.mjs"`).
 - [ ] Se este PR muda uma decisão registrada em `docs/adr/`, ele inclui um ADR novo que a substitui.
+- [ ] (Opcional) Usei um assistente de IA nesta contribuição e revisei o resultado antes de enviar.
 - [ ] Usei apenas dados fictícios, sem dados pessoais ou de empresas reais.
 - [ ] Não incluí credenciais, tokens, chaves de acesso nem IDs de conta reais, nem em exemplos, logs ou capturas de tela.
 - [ ] Atualizei a documentação afetada.
@@ -37,7 +38,7 @@ Preencha esta seção apenas se o Pull Request criar ou alterar um lab.
 
 ## Mudanças em arquivos sensíveis
 
-Marque se o Pull Request altera algum destes itens: `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `start.py`, `check_requirements.py`, `host_credentials.py`, `gateway/`, `app/server.py`, `app/session.py`, `app/http_security.py`, `app/validators/base.py`, `requirements*.txt`, `requirements.in`, `scripts/`, `.github/`, `.gitleaks.toml`, `tests/security/`, `tests/fixtures/http_client.py`, `LICENSE*`, `NOTICE`, `SECURITY.md`, `.kiro/`, `docs/adr/`.
+Marque se o Pull Request altera algum destes itens: `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `start.py`, `check_requirements.py`, `host_credentials.py`, `gateway/`, `app/server.py`, `app/session.py`, `app/http_security.py`, `app/validators/base.py`, `requirements*.txt`, `requirements.in`, `scripts/`, `.github/`, `.gitleaks.toml`, `tests/security/`, `tests/fixtures/http_client.py`, `LICENSE*`, `NOTICE`, `SECURITY.md`, `AGENTS.md`, `.kiro/`, `docs/adr/`.
 
 - [ ] Este Pull Request **não** altera arquivos sensíveis.
 - [ ] Este Pull Request altera arquivos sensíveis e a justificativa está abaixo.

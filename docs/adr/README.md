@@ -6,7 +6,7 @@ Este diretório guarda as decisões de arquitetura e de produto do workshop, no 
 
 - **Antes de propor uma mudança**, procure aqui se o tema já foi decidido.
 - **Para mudar uma decisão**, abra um Pull Request com um ADR novo, que cita o anterior em **Substitui**. O ADR antigo continua no repositório, com o status **Substituído por ADR-NNNN**. Não reescreva a história de um ADR aceito.
-- **Para uma decisão nova**, copie o modelo abaixo para `NNNN-titulo-curto.md`, com o próximo número livre, e acrescente a linha na tabela.
+- **Para uma decisão nova**, copie o modelo abaixo para `NNNN-titulo-curto.md`, com o próximo número livre (confira nas issues e PRs abertos se algum número já está reservado), e acrescente a linha na tabela.
 - ADRs passam por revisão do mantenedor, como os demais arquivos do projeto.
 - Não inclua credenciais, IDs de conta, nomes de profile, e-mails nem dados do seu ambiente. Use dados fictícios em exemplos.
 
@@ -48,3 +48,4 @@ O que fica mais fácil, o que fica mais difícil e o que precisa ser acompanhado
 | [0010](0010-conteudo-com-destaques-e-imagens-locais.md) | Destaques e imagens só locais no conteúdo | Aceito |
 | [0011](0011-padrao-de-modulo-com-pratica.md) | Padrão de módulo com prática: stack, limpeza, validadores e teste na conta | Aceito |
 | [0012](0012-pratica-jdbc-retirada-do-modulo-02.md) | Prática opcional de crawler JDBC retirada do Módulo 02 | Aceito |
+| [0015](0015-guardrails-de-contribuicao-e-kiro-web.md) | Guardrails de contribuição em camadas e desenvolvimento no Kiro Web | Aceito |

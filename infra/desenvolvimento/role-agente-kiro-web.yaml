@@ -1,0 +1,161 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Role que o Kiro Web assume na conta AWS dedicada ao desenvolvimento do workshop,
+  com um budget de alerta. Implantar na conta de desenvolvimento por um usuario do
+  Identity Center. Credenciais curtas, renovadas pelo Kiro Web e auditadas no
+  CloudTrail pela identidade de origem (ADR-0015).
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    why: >-
+      O agente faz deploy e teardown das stacks dos modulos, roda os validadores e
+      confere sobras. Os modulos criam roles do IAM, por isso o agente pode gerenciar
+      roles e politicas com o prefixo workshop-. O limite real da conta e a SCP de
+      scp-conta-de-desenvolvimento.yaml.
+    must:
+      - Usar so em uma conta dedicada ao desenvolvimento, com a SCP aplicada.
+      - O agente nao gerencia a propria role nem cria usuarios do IAM.
+      - O budget usa e-mail passado como parametro no deploy, nunca versionado.
+
+Parameters:
+  KiroUserId:
+    Type: String
+    MinLength: 1
+    Description: ID do seu usuario no Kiro (Settings > AWS access > IAM Role no Kiro Web)
+  NomeDaRole:
+    Type: String
+    Default: kiro-web-agente
+    AllowedPattern: "^[A-Za-z0-9+=,.@_-]{1,64}$"
+  EmailDoAlerta:
+    Type: String
+    AllowedPattern: "^[^@\\s]+@[^@\\s]+$"
+    NoEcho: true
+    Description: E-mail que recebe o alerta de custo (nao fica no repositorio)
+  LimiteMensalUSD:
+    Type: Number
+    Default: 20
+    MinValue: 1
+    Description: Teto mensal de custo da conta de desenvolvimento, em USD
+
+Resources:
+  AgenteRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          Trust policy da documentacao do Kiro Web: so o servico q.amazonaws.com,
+          com a identidade de origem igual ao seu usuario do Kiro.
+        must:
+          - Sessao maxima de 1 hora; o Kiro Web renova as credenciais durante a tarefa.
+    Properties:
+      RoleName: !Ref NomeDaRole
+      Description: Agente do Kiro Web para o desenvolvimento do workshop (ADR-0015)
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: q.amazonaws.com
+            Action:
+              - sts:AssumeRole
+              - sts:SetSourceIdentity
+            Condition:
+              StringEquals:
+                sts:SourceIdentity: !Ref KiroUserId
+          - Effect: Allow
+            Principal:
+              Service: q.amazonaws.com
+            Action: sts:TagSession
+            Condition:
+              ForAllValues:StringEquals:
+                aws:TagKeys:
+                  - GroupIds
+                  - KiroSessionId
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/PowerUserAccess"
+      Policies:
+        - PolicyName: iam-dos-modulos
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: LerIam
+                Effect: Allow
+                Action:
+                  - iam:Get*
+                  - iam:List*
+                  - iam:SimulatePrincipalPolicy
+                Resource: "*"
+              - Sid: RolesEPoliticasDosModulos
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:DeleteRole
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:UpdateRole
+                  - iam:UpdateAssumeRolePolicy
+                  - iam:PutRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:AttachRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:PassRole
+                  - iam:CreatePolicy
+                  - iam:DeletePolicy
+                  - iam:CreatePolicyVersion
+                  - iam:DeletePolicyVersion
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/workshop-*"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/workshop-*"
+              - Sid: RolesVinculadasAServicos
+                Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/*"
+              - Sid: SemPoliticasDeAdministrador
+                Effect: Deny
+                Action: iam:AttachRolePolicy
+                Resource: "*"
+                Condition:
+                  ArnLike:
+                    iam:PolicyARN:
+                      - !Sub "arn:${AWS::Partition}:iam::aws:policy/AdministratorAccess"
+                      - !Sub "arn:${AWS::Partition}:iam::aws:policy/IAMFullAccess"
+                      - !Sub "arn:${AWS::Partition}:iam::aws:policy/PowerUserAccess"
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+
+  AlertaDeCusto:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: workshop-desenvolvimento
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref LimiteMensalUSD
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 50
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref EmailDoAlerta
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref EmailDoAlerta
+
+Outputs:
+  AgenteRoleArn:
+    Description: ARN para informar no Kiro Web (Settings > AWS access > IAM Role)
+    Value: !GetAtt AgenteRole.Arn
