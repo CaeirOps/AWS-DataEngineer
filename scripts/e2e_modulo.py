@@ -519,8 +519,12 @@ class AwsAccount:
         session: Any = None,
         region: Optional[str] = None,
         env: Optional[Mapping[str, str]] = None,
+        credentials: Optional[Callable[[], Any]] = None,
     ):
         self._env = env if env is not None else os.environ
+        # Com `credentials`, o host usa exatamente essas credenciais (modo --sem-docker com
+        # chaves no ambiente) e ignora AWS_PROFILE.
+        self._credentials = credentials
         self.region = region or self._env.get("AWS_DEFAULT_REGION") or "us-east-1"
         self._session = session
         self._clients: Dict[str, Any] = {}
@@ -532,6 +536,15 @@ class AwsAccount:
         if self._session is None:
             import boto3
 
+            if self._credentials is not None:
+                creds = self._credentials()
+                self._session = boto3.Session(
+                    aws_access_key_id=creds.access_key_id,
+                    aws_secret_access_key=creds.secret_access_key,
+                    aws_session_token=creds.session_token,
+                    region_name=self.region,
+                )
+                return self._session
             profile = self._env.get("AWS_PROFILE") or None
             self._session = boto3.Session(profile_name=profile, region_name=self.region)
         return self._session
@@ -1950,6 +1963,17 @@ LOCAL_LAUNCHER = (
 )
 
 
+def has_env_credentials(env: Mapping[str, str]) -> bool:
+    return any((env.get(name) or "").strip() for name in _CREDENTIAL_VARS)
+
+
+NO_REFRESH_NOTICE = (
+    "Aviso: com chaves no ambiente a sessao da Plataforma local nao e renovada (as variaveis nao mudam). "
+    "A execucao precisa caber na validade das chaves, inclusive o Teardown; para execucoes longas, "
+    "use um profile SSO ou `aws login`, sem chaves no ambiente."
+)
+
+
 def resolve_temporary_credentials(
     env: Mapping[str, str],
     profile: str,
@@ -1969,8 +1993,7 @@ def resolve_temporary_credentials(
     import host_credentials
 
     clock = now or (lambda: datetime.now(timezone.utc))
-    present = [name for name in _CREDENTIAL_VARS if (env.get(name) or "").strip()]
-    if present:
+    if has_env_credentials(env):
         access = (env.get("AWS_ACCESS_KEY_ID") or "").strip()
         secret = (env.get("AWS_SECRET_ACCESS_KEY") or "").strip()
         token = (env.get("AWS_SESSION_TOKEN") or "").strip()
@@ -2136,6 +2159,9 @@ class LocalPlatform:
         """Re-resolve as credenciais e reinicia o processo com elas. Sem derrubar se falhar."""
         if self.tmpdir is None:
             return False
+        if has_env_credentials(self.env):
+            self._out(NO_REFRESH_NOTICE)
+            return False
         try:
             creds = self._credentials()
         except Exception:  # noqa: BLE001 - mantem o servidor atual
@@ -2177,9 +2203,14 @@ def build_deps(lab_id: str, env: Mapping[str, str], sem_docker: bool = False) ->
     import host_credentials
     import start
 
-    aws = AwsAccount(env=env)
+    host_credentials_fn = None
     if sem_docker:
         profile = _profile_of(env)
+        if has_env_credentials(env):
+            # O host usa as mesmas chaves validadas que o filho recebe, nao o AWS_PROFILE.
+            host_credentials_fn = lambda: resolve_temporary_credentials(env, profile)  # noqa: E731
+    aws = AwsAccount(env=env, credentials=host_credentials_fn)
+    if sem_docker:
         platform: Any = LocalPlatform(env, profile=profile)
     else:
         platform = IsolatedPlatform(env)

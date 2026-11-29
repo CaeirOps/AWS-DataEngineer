@@ -670,3 +670,41 @@ def test_refresh_com_credenciais_expiradas_nao_derruba_o_servidor(e2e, hc):
 def test_refresh_sem_subir_devolve_false(e2e):
     plat, popen = _local(e2e)
     assert plat.refresh() is False and popen.chamadas == []
+
+
+# Revisão: fonte única de credenciais no modo --sem-docker
+def test_host_usa_as_chaves_validadas_e_ignora_aws_profile(e2e, monkeypatch):
+    boto3 = pytest.importorskip("boto3")
+    criadas = []
+    monkeypatch.setattr(boto3, "Session", lambda **kw: criadas.append(kw) or MagicMock())
+    env = dict(_env_temp(), AWS_PROFILE="profile-longa-duracao")
+    deps = e2e.build_deps("lab-01", env, sem_docker=True)
+    deps.aws.client("sts")
+    assert len(criadas) == 1
+    assert criadas[0]["aws_access_key_id"] == CHAVE
+    assert criadas[0]["aws_session_token"] == TOKEN
+    assert "profile_name" not in criadas[0]
+
+
+def test_host_sem_chaves_no_ambiente_usa_o_profile(e2e, monkeypatch):
+    boto3 = pytest.importorskip("boto3")
+    criadas = []
+    monkeypatch.setattr(boto3, "Session", lambda **kw: criadas.append(kw) or MagicMock())
+    deps = e2e.build_deps("lab-01", {"AWS_PROFILE": "sso"}, sem_docker=True)
+    deps.aws.client("sts")
+    assert criadas[0]["profile_name"] == "sso"
+
+
+def test_refresh_com_chaves_no_ambiente_avisa_e_nao_reinicia(e2e):
+    saida = []
+    popen = _Popen()
+    plat = e2e.LocalPlatform(
+        _env_temp(), popen=popen, health=lambda _p: True, clock=lambda: 0.0,
+        sleep=lambda _s: None, now=lambda: AGORA, out=saida.append,
+    )
+    plat.up()
+    assert plat.refresh() is False
+    assert len(popen.chamadas) == 1 and popen.procs[0].vivo is True
+    texto = "\n".join(saida)
+    assert "validade das chaves" in texto and "SSO" in texto
+    plat.down()

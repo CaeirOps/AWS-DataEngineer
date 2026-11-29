@@ -295,7 +295,7 @@ Valores aceitos: `01`, `1`, `lab-01`, `02`, `2`, `lab-02`. Não há opção para
 
 #### Modo `--sem-docker`
 
-`python scripts/e2e_modulo.py 01 --sem-docker` troca só a Plataforma. O restante do fluxo (`run_e2e`, solvers, Teardown, conferência de Sobras) é o mesmo. O modo Docker continua sendo o padrão. A decisão está no ADR-0014 (decisão 8).
+`python scripts/e2e_modulo.py 01 --sem-docker` troca só a Plataforma. O restante do fluxo (`run_e2e`, solvers, Teardown, conferência de Sobras) é o mesmo. O modo Docker continua sendo o padrão. A decisão está no ADR-0014 (decisão 8). Com chaves no ambiente, o cliente boto3 do host recebe as mesmas credenciais validadas que o processo filho (sem `AWS_PROFILE`), e `refresh` não reinicia o filho: avisa que a execução precisa caber na validade das chaves. Sem teste automatizado: o launcher real e o ramo Windows.
 
 - `build_deps(lab_id, env, sem_docker)` monta `Deps` com `LocalPlatform` no lugar de `IsolatedPlatform`, sem checar o Docker, e `NO_DOCKER_NOTICE` avisa que container e gateway não são exercitados.
 - `resolve_temporary_credentials(env, profile, export, now)`: com chaves no ambiente, exige `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` e `AWS_CREDENTIAL_EXPIRATION` (a expiração real, sem valor presumido); sem `AWS_SESSION_TOKEN`, recusa como chave de longa duração (ADR-0002). Sem chaves, usa `host_credentials.export_credentials(profile)` (SSO ou `aws login`). Credencial expirada é recusada. Os erros saem com código 3.
