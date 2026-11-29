@@ -1,0 +1,188 @@
+{
+  "questions": [
+    {
+      "id": "q1",
+      "type": "single",
+      "domain": "D3",
+      "skills": ["3.1.7"],
+      "prompt": "O time de análise da AnyCompany vai consultar arquivos no Amazon S3 com o Amazon Athena. Qual fator determina o valor cobrado por cada consulta?",
+      "options": [
+        {"id": "a", "text": "A quantidade de dados que a consulta lê, em bytes", "explanation": "Correta. O Athena cobra por TB de dados lidos, arredondado para o MB mais próximo, com mínimo de 10 MB por consulta."},
+        {"id": "b", "text": "O tempo de execução da consulta", "explanation": "Incorreta. No motor SQL do Athena, o tempo de execução não entra na cobrança. O tempo de DPU é a base do Athena com Apache Spark."},
+        {"id": "c", "text": "O número de linhas no resultado", "explanation": "Incorreta. Uma consulta que lê muitos dados e devolve uma linha custa o mesmo que uma que devolve milhões."},
+        {"id": "d", "text": "O número de tabelas consultadas", "explanation": "Incorreta. O número de tabelas não afeta a cobrança. Só importa quanto dado é lido."}
+      ],
+      "correct": ["a"]
+    },
+    {
+      "id": "q2",
+      "type": "single",
+      "domain": "D2",
+      "skills": ["2.4.5", "3.1.7"],
+      "prompt": "Os pedidos da AnyCompany estão em CSV no Amazon S3, em uma única pasta. As consultas do Athena leem 3 das 50 colunas e filtram por uma data. A conta de consultas está alta. Qual mudança reduz mais o custo, com o menor esforço de operação?",
+      "options": [
+        {"id": "a", "text": "Converter os dados para Parquet particionado por data, com CREATE TABLE AS SELECT (CTAS) no Athena", "explanation": "Correta. O formato colunar faz o Athena ler só as colunas usadas, e a partição por data permite ler só as pastas do filtro. O CTAS faz a conversão sem servidor."},
+        {"id": "b", "text": "Comprimir cada arquivo CSV com GZIP e manter o formato", "explanation": "Incorreta. Reduz os bytes lidos, mas o Athena continua lendo todas as colunas e todas as datas, e o GZIP não permite dividir um arquivo grande entre trabalhadores."},
+        {"id": "c", "text": "Aumentar a capacidade do workgroup do Athena", "explanation": "Incorreta. Mais capacidade pode acelerar a consulta, mas não reduz os bytes lidos, que são a base da cobrança."},
+        {"id": "d", "text": "Carregar os dados em um cluster do Amazon Redshift para consultar de lá", "explanation": "Incorreta. Resolve outro problema e traz custo e administração de um cluster. O ganho principal aqui vem do formato e do particionamento."}
+      ],
+      "correct": ["a"]
+    },
+    {
+      "id": "q3",
+      "type": "multiple",
+      "domain": "D2",
+      "skills": ["2.4.5", "3.1.7"],
+      "prompt": "Quais ações reduzem a quantidade de dados que o Athena lê em uma tabela de pedidos particionada por dt e armazenada em Parquet? (Selecione DUAS.)",
+      "options": [
+        {"id": "a", "text": "Filtrar a consulta pela coluna de partição dt", "explanation": "Correta. O Athena poda as partições que não casam com o filtro e não lê os arquivos delas."},
+        {"id": "b", "text": "Selecionar só as colunas necessárias, em vez de SELECT *", "explanation": "Correta. Em um formato colunar, o Athena lê apenas as colunas pedidas."},
+        {"id": "c", "text": "Adicionar LIMIT 10 ao final da consulta", "explanation": "Incorreta. O LIMIT limita as linhas do resultado, e não garante que o Athena leia menos dados."},
+        {"id": "d", "text": "Usar SELECT * e filtrar o resultado no cliente", "explanation": "Incorreta. O Athena lê todas as colunas e todas as partições, e o filtro no cliente acontece depois da cobrança."},
+        {"id": "e", "text": "Executar a mesma consulta duas vezes", "explanation": "Incorreta. Cada execução lê os dados e é cobrada. A reutilização de resultado é um recurso à parte, que precisa estar ligado."}
+      ],
+      "correct": ["a", "b"]
+    },
+    {
+      "id": "q4",
+      "type": "single",
+      "domain": "D3",
+      "skills": ["3.1.7"],
+      "prompt": "A AnyCompany quer impedir que uma consulta de um analista leia mais de 1 TB no Athena e que os resultados saiam do bucket padrão da empresa, sem depender de cada analista configurar o cliente. O que o time de dados deve fazer?",
+      "options": [
+        {"id": "a", "text": "Criar um workgroup com limite de dados por consulta e com as configurações do workgroup impostas (local e criptografia dos resultados)", "explanation": "Correta. O workgroup cancela a consulta que passa do limite, e a imposição das configurações vale mesmo que o cliente envie outro local de resultados."},
+        {"id": "b", "text": "Pedir aos analistas que usem LIMIT em todas as consultas", "explanation": "Incorreta. É uma regra de conduta, sem controle técnico, e o LIMIT não limita a leitura."},
+        {"id": "c", "text": "Criar uma regra do Amazon CloudWatch que apague as consultas caras", "explanation": "Incorreta. O CloudWatch mostra métricas, mas não impõe um limite por consulta nem o local dos resultados."},
+        {"id": "d", "text": "Dar acesso somente leitura ao bucket de dados", "explanation": "Incorreta. O acesso somente leitura não limita quanto cada consulta lê, e o local de resultados é uma configuração do Athena."}
+      ],
+      "correct": ["a"]
+    },
+    {
+      "id": "q5",
+      "type": "single",
+      "domain": "D3",
+      "skills": ["3.1.7", "2.4.5"],
+      "prompt": "Um engenheiro executa um CTAS com external_location apontando para um bucket de dados curados, em um workgroup do Athena. O envio da consulta é recusado. Qual é a causa mais provável?",
+      "options": [
+        {"id": "a", "text": "O workgroup impõe um local central de resultados, e o CTAS não pode escolher outro local", "explanation": "Correta. Com o local de resultados imposto, o Athena grava a tabela em tables/<id da consulta>/ dentro do local do workgroup e recusa o external_location."},
+        {"id": "b", "text": "O CTAS só funciona com tabelas em formato CSV", "explanation": "Incorreta. O CTAS grava em Parquet, ORC, Avro, JSON e texto."},
+        {"id": "c", "text": "O external_location precisa apontar para um bucket em outra Region", "explanation": "Incorreta. Não há essa exigência. O local precisa estar vazio e na mesma Region."},
+        {"id": "d", "text": "O CTAS não aceita tabelas particionadas", "explanation": "Incorreta. O CTAS aceita partitioned_by, com um limite de 100 partições por consulta."}
+      ],
+      "correct": ["a"]
+    },
+    {
+      "id": "q6",
+      "type": "single",
+      "domain": "D2",
+      "skills": ["2.2.4"],
+      "prompt": "Um job grava os pedidos do dia na pasta s3://pedidos/dt=2026-03-11/, no formato chave=valor. A tabela do Athena foi criada com PARTITIONED BY (dt string), mas as consultas não retornam o dia novo. Qual é a forma mais simples de corrigir?",
+      "options": [
+        {"id": "a", "text": "Executar MSCK REPAIR TABLE na tabela", "explanation": "Correta. O comando procura no S3 as pastas no formato chave=valor e registra as partições que faltam no catálogo."},
+        {"id": "b", "text": "Recriar a tabela com um novo nome", "explanation": "Incorreta. A tabela nova também não conhece nenhuma partição até que elas sejam registradas."},
+        {"id": "c", "text": "Aumentar o limite de bytes lidos do workgroup", "explanation": "Incorreta. O problema é a partição não registrada, e não o limite."},
+        {"id": "d", "text": "Copiar o arquivo para a pasta raiz da tabela", "explanation": "Incorreta. Uma tabela particionada espera os arquivos nas pastas de partição, e a pasta raiz não é lida como partição."}
+      ],
+      "correct": ["a"]
+    },
+    {
+      "id": "q7",
+      "type": "single",
+      "domain": "D2",
+      "skills": ["2.2.4", "2.2.1"],
+      "prompt": "Uma tabela de eventos da AnyCompany tem uma partição por hora há três anos. As consultas do Athena ficam lentas porque gastam muito tempo listando partições no catálogo. Todas as partições seguem o mesmo padrão de pasta. O que deve ser feito?",
+      "options": [
+        {"id": "a", "text": "Habilitar partition projection na tabela, com tipo date, intervalo e formato da chave", "explanation": "Correta. O Athena calcula as partições a partir das propriedades da tabela e dispensa a consulta ao catálogo e o registro de cada partição. A projeção vale só para o Athena."},
+        {"id": "b", "text": "Executar MSCK REPAIR TABLE antes de cada consulta", "explanation": "Incorreta. Em uma tabela com muitas partições, o MSCK REPAIR é lento e piora o problema."},
+        {"id": "c", "text": "Apagar as partições mais antigas do catálogo, mantendo os dados no S3", "explanation": "Incorreta. As consultas sobre os dados antigos deixariam de enxergá-los, e as consultas recentes continuariam lentas."},
+        {"id": "d", "text": "Trocar o formato dos arquivos de Parquet para CSV", "explanation": "Incorreta. O gargalo está no catálogo, e o formato CSV lê mais bytes."}
+      ],
+      "correct": ["a"]
+    },
+    {
+      "id": "q8",
+      "type": "single",
+      "domain": "D3",
+      "skills": ["3.2.6"],
+      "prompt": "Um analista precisa, para cada loja, da média de receita dos últimos 7 dias, incluindo o dia atual, em uma consulta do Athena, mantendo uma linha por loja e dia. Qual construção SQL atende?",
+      "options": [
+        {"id": "a", "text": "avg(receita) OVER (PARTITION BY id_loja ORDER BY dt ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)", "explanation": "Correta. A função de janela calcula a média sem juntar as linhas, e o quadro de 6 linhas anteriores mais a atual cobre 7 dias."},
+        {"id": "b", "text": "SELECT id_loja, avg(receita) FROM vendas GROUP BY id_loja", "explanation": "Incorreta. O GROUP BY devolve uma linha por loja, sem a média móvel por dia."},
+        {"id": "c", "text": "avg(receita) OVER (PARTITION BY id_loja)", "explanation": "Incorreta. Sem ORDER BY e sem o quadro, a média cobre todas as linhas da loja, e não os últimos 7 dias."},
+        {"id": "d", "text": "SELECT * FROM vendas ORDER BY dt LIMIT 7", "explanation": "Incorreta. Devolve 7 linhas quaisquer, sem calcular uma média nem separar por loja."}
+      ],
+      "correct": ["a"]
+    },
+    {
+      "id": "q9",
+      "type": "multiple",
+      "domain": "D3",
+      "skills": ["3.2.6"],
+      "prompt": "Uma tabela tem uma linha por data e loja, com a receita. O time quer uma linha por data e uma coluna de receita para cada uma de quatro lojas. Quais construções do Athena produzem esse resultado? (Selecione DUAS.)",
+      "options": [
+        {"id": "a", "text": "sum(receita) FILTER (WHERE id_loja = '04') AS loja_04, com GROUP BY dt", "explanation": "Correta. A agregação condicional com FILTER soma só as linhas da loja e gera uma coluna por loja."},
+        {"id": "b", "text": "sum(CASE WHEN id_loja = '04' THEN receita END) AS loja_04, com GROUP BY dt", "explanation": "Correta. O CASE devolve a receita só das linhas da loja, e o sum ignora os NULL das demais."},
+        {"id": "c", "text": "row_number() OVER (PARTITION BY dt ORDER BY id_loja)", "explanation": "Incorreta. Numera as linhas, mas não transforma valores de uma coluna em colunas."},
+        {"id": "d", "text": "GROUP BY ROLLUP (dt, id_loja)", "explanation": "Incorreta. O ROLLUP gera linhas de subtotal, e não colunas por loja."},
+        {"id": "e", "text": "lag(receita) OVER (PARTITION BY id_loja ORDER BY dt)", "explanation": "Incorreta. Traz o valor da linha anterior da mesma loja, e não cria uma coluna por loja."}
+      ],
+      "correct": ["a", "b"]
+    },
+    {
+      "id": "q10",
+      "type": "single",
+      "domain": "D3",
+      "skills": ["3.2.3"],
+      "prompt": "Vários times da AnyCompany calculam a receita de formas diferentes: uns incluem pedidos cancelados, outros não. A empresa quer uma única definição, sem copiar os dados e sem criar um job. Qual é a solução?",
+      "options": [
+        {"id": "a", "text": "Criar uma view no Athena com a definição de receita e pedir aos times que a consultem", "explanation": "Correta. A view é uma consulta salva no Glue Data Catalog. Ela não guarda dados e entrega a mesma definição a todos."},
+        {"id": "b", "text": "Criar uma tabela com CTAS toda semana para cada time", "explanation": "Incorreta. Duplica os dados, fica desatualizada entre as execuções e exige um agendamento."},
+        {"id": "c", "text": "Documentar a definição em um wiki", "explanation": "Incorreta. A documentação não impede que cada time escreva o SQL de um jeito."},
+        {"id": "d", "text": "Exportar o resultado para um arquivo CSV e enviá-lo por e-mail", "explanation": "Incorreta. Cria cópias soltas dos dados, sem controle de acesso nem atualização."}
+      ],
+      "correct": ["a"]
+    },
+    {
+      "id": "q11",
+      "type": "single",
+      "domain": "D3",
+      "skills": ["3.2.2"],
+      "prompt": "Uma analista de negócio, sem experiência em programação, precisa perfilar um conjunto de dados no Amazon S3 (valores nulos, duplicatas, distribuição) e aplicar passos de limpeza de forma visual e repetível. Qual serviço atende?",
+      "options": [
+        {"id": "a", "text": "AWS Glue DataBrew", "explanation": "Correta. O DataBrew gera o perfil dos dados e permite montar receitas de limpeza em uma interface visual, sem código."},
+        {"id": "b", "text": "Amazon EMR com um cluster Spark", "explanation": "Incorreta. Exige conhecimento de programação e administração do cluster."},
+        {"id": "c", "text": "AWS Lambda com uma função em Python", "explanation": "Incorreta. Exige escrever e manter código."},
+        {"id": "d", "text": "Amazon Kinesis Data Streams", "explanation": "Incorreta. Ingere dados em fluxo, e não perfila nem limpa conjuntos de dados."}
+      ],
+      "correct": ["a"]
+    },
+    {
+      "id": "q12",
+      "type": "single",
+      "domain": "D3",
+      "skills": ["3.2.1", "3.1.7"],
+      "prompt": "Um painel do Amazon QuickSight sobre tabelas do Athena é aberto por centenas de pessoas durante o dia, e os dados mudam uma vez por dia. A AnyCompany quer reduzir o número de consultas ao Athena e o custo. O que o time deve fazer?",
+      "options": [
+        {"id": "a", "text": "Importar os dados para o SPICE e agendar uma atualização diária", "explanation": "Correta. O SPICE guarda os dados na memória do QuickSight. A consulta ao Athena roda só na atualização, e os painéis respondem sem consultar o Athena a cada abertura."},
+        {"id": "b", "text": "Usar consulta direta e pedir às pessoas que abram o painel menos vezes", "explanation": "Incorreta. Com consulta direta, cada abertura e cada filtro podem disparar consultas no Athena."},
+        {"id": "c", "text": "Aumentar o limite de bytes lidos do workgroup", "explanation": "Incorreta. Aumentar o limite não reduz o número de consultas nem o custo."},
+        {"id": "d", "text": "Mover os dados para o Amazon DynamoDB", "explanation": "Incorreta. Não é um modelo de armazenamento para análise e exigiria reescrever as consultas."}
+      ],
+      "correct": ["a"]
+    },
+    {
+      "id": "q13",
+      "type": "single",
+      "domain": "D3",
+      "skills": ["3.2.4"],
+      "prompt": "Uma cientista de dados quer explorar tabelas do AWS Glue Data Catalog com PySpark em um notebook, sem criar nem administrar um cluster. Qual opção atende, e como ela é cobrada?",
+      "options": [
+        {"id": "a", "text": "Notebooks do Athena com Apache Spark, cobrados por DPU-hora enquanto a sessão está ativa", "explanation": "Correta. A sessão Spark é sem servidor e lê as tabelas do Glue Data Catalog. A cobrança é por DPU-hora, e uma sessão ociosa continua cobrando até o tempo limite."},
+        {"id": "b", "text": "Editor de consultas do Athena com o motor SQL, cobrado por TB lido", "explanation": "Incorreta. O motor SQL não executa PySpark. A cobrança por TB lido é a do SQL."},
+        {"id": "c", "text": "Um cluster Amazon EMR sempre ligado", "explanation": "Incorreta. Exige administrar o cluster, e o enunciado pede o contrário."},
+        {"id": "d", "text": "Amazon Redshift Serverless", "explanation": "Incorreta. É um data warehouse SQL, e não um notebook PySpark."}
+      ],
+      "correct": ["a"]
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+- `InvalidRequestException` ao iniciar a sessão: confira o nome do workgroup (`echo "$WG_SPARK"`) e a Region. O workgroup `workshop-lab-03` é o de SQL e não aceita sessões Spark.
+- Sessão em `FAILED`: veja o motivo com `aws athena get-session-status --session-id "$SESSION"`, encerre-a e inicie outra.
+- Cálculo `FAILED`: veja `aws athena get-calculation-execution --calculation-execution-id "$CALC" --query Status.StateChangeReason --output text` e o arquivo em `StdErrorS3Uri`.
+- Variáveis vazias: rode de novo o bloco de variáveis do step 04 e `WG_SPARK="workshop-lab-03-spark"`.

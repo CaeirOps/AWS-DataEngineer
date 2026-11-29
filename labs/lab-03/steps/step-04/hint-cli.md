@@ -1,0 +1,4 @@
+- `AccessDenied` no Athena ou erro de workgroup: confira `echo "$WG" "$DB" "$BUCKET"`. Se estiverem vazias, rode de novo o bloco de variáveis.
+- `Column repeated in partitioning columns`: você repetiu `dt` na lista de colunas. Ele fica só em `PARTITIONED BY`.
+- `AlreadyExistsException ... Table pedidos already exist`: a tabela já existe. Para recriá-la, rode `sql "DROP TABLE pedidos"` e crie de novo.
+- Consulta `CANCELLED` com `Bytes scanned limit was exceeded`: a consulta passou do limite de 10 MB do workgroup. Filtre por `dt` ou selecione menos colunas.

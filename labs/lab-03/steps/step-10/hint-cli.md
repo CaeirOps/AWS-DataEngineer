@@ -1,0 +1,4 @@
+- Falta a função `sql`: rode de novo o bloco de variáveis do step 04.
+- `TABLE_NOT_FOUND` em `pedidos_parquet`: conclua o step 06 antes.
+- A validação não acha a média móvel ou o pivot: as duas consultas precisam citar `vw_vendas_diarias`. Rode-as com a função `sql`, no workgroup do módulo.
+- `View already exists`: para trocar a definição, use `CREATE OR REPLACE VIEW`.

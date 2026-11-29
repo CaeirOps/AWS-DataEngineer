@@ -1,0 +1,4 @@
+- `storage.location.template` com o texto `dt=/` ou sem a variável: faltou o `\` antes de `${dt}` dentro das aspas duplas. Apague a tabela com `sql "DROP TABLE pedidos_proj"` e crie de novo.
+- Confira a localização gravada com `aws glue get-table --database-name "$DB" --name pedidos_proj --query Table.Parameters`.
+- `AlreadyExistsException`: a tabela `pedidos_proj` já existe. Rode `sql "DROP TABLE pedidos_proj"` e crie de novo.
+- Não rode `MSCK REPAIR TABLE` em `pedidos_proj`: ele registra partições na tabela com projeção e isso não é necessário.

@@ -1,0 +1,4 @@
+- O notebook não abre ou fica em branco: o navegador está bloqueando cookies de terceiros. Libere-os para o console da AWS e tente de novo.
+- Confira o **Workgroup** no canto superior direito: precisa ser `workshop-lab-03-spark`. O workgroup `workshop-lab-03` é o de SQL e não abre notebooks.
+- Erro de tabela ou de acesso ao ler `pedidos_parquet`: conclua o step 06 antes. A role do Spark só enxerga o database `workshop_lab_03_anycompany`.
+- A sessão demora a iniciar: espere alguns minutos. Se a sessão falhar, encerre-a e crie o notebook de novo.
