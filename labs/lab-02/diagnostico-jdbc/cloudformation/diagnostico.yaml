@@ -1,0 +1,916 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Diagnostico descartavel da pratica de crawler JDBC do Modulo 02 (issue #20).
+  Cria VPC isolada, RDS for PostgreSQL pequeno com secret gerenciado pelo RDS,
+  conexoes JDBC do Glue (driver padrao e driver proprio), crawlers e uma funcao
+  de carga com dados ficticios. Cobrado por hora: rodar so com autorizacao do
+  mantenedor e excluir a stack ao fim. Nao faz parte da stack do Modulo 02.
+
+# Uso (resumo; o passo a passo fica no registro do diagnostico):
+#   - Nome de stack em minusculas, por exemplo diagnostico-jdbc, na us-east-1.
+#   - Criar com --tags Key=Project,Value=aws-data-engineer-workshop Key=Diagnostico,Value=jdbc-crawler
+#   - Rodada 0: PasswordEncryption=scram-sha-256 e JdbcDriverJarKey vazio.
+#   - Rodada 2 (autenticacao): atualizar a stack so com PasswordEncryption=md5. O parameter group
+#     muda e a funcao de carga regrava o hash da senha da role mestre no formato pedido
+#     (AuthMethod, na saida, informa o metodo que o servidor usou na reconexao).
+#   - Rodada 3 (driver proprio): informar JdbcDriverJarKey, enviar o JAR para a chave no bucket
+#     da saida Bucket e rodar o crawler da saida CrawlerProprio.
+#   - Fim: excluir a stack e esperar DELETE_COMPLETE. O bucket e esvaziado pela funcao de carga.
+
+Parameters:
+  PostgresVersion:
+    Type: String
+    Default: "16.13"
+    AllowedPattern: "^16\\.[0-9]+$"
+    Description: >-
+      Versao 16.x do RDS for PostgreSQL (o parameter group e postgres16). Conferir com
+      aws rds describe-db-engine-versions --engine postgres --region us-east-1 antes de criar.
+  PasswordEncryption:
+    Type: String
+    Default: scram-sha-256
+    AllowedValues:
+      - scram-sha-256
+      - md5
+    Description: Metodo de hash de senha do PostgreSQL (parameter group password_encryption).
+  JdbcDriverJarKey:
+    Type: String
+    Default: ""
+    AllowedPattern: "^[A-Za-z0-9._/-]*$"
+    ConstraintDescription: Chave do JAR no bucket do diagnostico, sem espacos. Vazio desliga a rodada de driver proprio.
+    Description: Chave do JAR do driver no bucket da stack. Vazio nao cria a conexao nem o crawler de driver proprio.
+  JdbcDriverClassName:
+    Type: String
+    Default: org.postgresql.Driver
+    AllowedPattern: "^[A-Za-z0-9_.]+$"
+    Description: Classe do driver proprio (JDBC_DRIVER_CLASS_NAME).
+
+Rules:
+  SomenteUsEast1:
+    Assertions:
+      - Assert: !Equals [!Ref "AWS::Region", us-east-1]
+        AssertDescription: O diagnostico foi autorizado somente na us-east-1.
+
+Conditions:
+  UsarDriverProprio: !Not [!Equals [!Ref JdbcDriverJarKey, ""]]
+
+Resources:
+  # ------------------------------------------------------------------- Rede
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-vpc"
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  SubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-privada-a"
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  SubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-privada-b"
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-privada"
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  RouteTableAssociationA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref RouteTable
+      SubnetId: !Ref SubnetA
+
+  RouteTableAssociationB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref RouteTable
+      SubnetId: !Ref SubnetB
+
+  # Sem internet gateway e sem NAT: o acesso ao S3 e ao Secrets Manager e por endpoint.
+  S3GatewayEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      VpcEndpointType: Gateway
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3"
+      RouteTableIds:
+        - !Ref RouteTable
+
+  SecretsManagerEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      VpcEndpointType: Interface
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.secretsmanager"
+      PrivateDnsEnabled: true
+      SubnetIds:
+        - !Ref SubnetA
+        - !Ref SubnetB
+      SecurityGroupIds:
+        - !Ref EndpointSecurityGroup
+
+  # ------------------------------------------------------- Security groups
+  # Egress padrao (todo o trafego): a VPC nao tem rota para a internet.
+  GlueSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ENI do Glue (conexao JDBC) do diagnostico
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-glue"
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  # O Glue exige regra de entrada do proprio security group, todas as portas TCP.
+  GlueSelfIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref GlueSecurityGroup
+      SourceSecurityGroupId: !Ref GlueSecurityGroup
+      IpProtocol: tcp
+      FromPort: 0
+      ToPort: 65535
+      Description: Autorreferencia exigida pelo Glue
+
+  LoaderSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Funcao de carga dos dados ficticios do diagnostico
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-carga"
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  DbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Banco PostgreSQL do diagnostico (5432 so do Glue e da funcao de carga)
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref GlueSecurityGroup
+          Description: Glue
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref LoaderSecurityGroup
+          Description: Funcao de carga
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-db"
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  EndpointSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Endpoint do Secrets Manager (443 so do Glue e da funcao de carga)
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          SourceSecurityGroupId: !Ref GlueSecurityGroup
+          Description: Glue
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          SourceSecurityGroupId: !Ref LoaderSecurityGroup
+          Description: Funcao de carga
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-endpoint"
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  # ------------------------------------------------------------- Flow Logs
+  FlowLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/diagnostico/${AWS::StackName}/flow-logs"
+      RetentionInDays: 1
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  FlowLogRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: vpc-flow-logs.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: flow-logs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogStreams
+                Resource: !Sub "${FlowLogGroup.Arn}:*"
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  FlowLog:
+    Type: AWS::EC2::FlowLog
+    Properties:
+      ResourceType: VPC
+      ResourceId: !Ref Vpc
+      TrafficType: ALL
+      LogDestinationType: cloud-watch-logs
+      LogGroupName: !Ref FlowLogGroup
+      DeliverLogsPermissionArn: !GetAtt FlowLogRole.Arn
+      MaxAggregationInterval: 60
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  # ----------------------------------------------------------------- Banco
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Subnets privadas do banco do diagnostico
+      SubnetIds:
+        - !Ref SubnetA
+        - !Ref SubnetB
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  # So password_encryption varia entre as rodadas de autenticacao.
+  DbParameterGroup:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      Description: Parametros do banco do diagnostico
+      Family: postgres16
+      Parameters:
+        password_encryption: !Ref PasswordEncryption
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  Db:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      DBInstanceIdentifier: !Sub "${AWS::StackName}-pg"
+      Engine: postgres
+      EngineVersion: !Ref PostgresVersion
+      DBInstanceClass: db.t4g.micro
+      AllocatedStorage: "20"
+      StorageType: gp3
+      StorageEncrypted: true
+      MultiAZ: false
+      PubliclyAccessible: false
+      DBName: diagdb
+      MasterUsername: diag_admin
+      ManageMasterUserPassword: true
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      DBParameterGroupName: !Ref DbParameterGroup
+      VPCSecurityGroups:
+        - !Ref DbSecurityGroup
+      BackupRetentionPeriod: 0
+      DeleteAutomatedBackups: true
+      DeletionProtection: false
+      AutoMinorVersionUpgrade: false
+      CopyTagsToSnapshot: false
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  # ---------------------------------------------------------------- Bucket
+  Bucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BucketName: !Sub "${AWS::StackName}-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Bucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: NegarSemTLS
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt Bucket.Arn
+              - !Sub "${Bucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # ------------------------------------------------------------------ Glue
+  GlueDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: !Sub "${AWS::StackName}-catalogo"
+        Description: Destino das tabelas do crawler JDBC do diagnostico (dados ficticios)
+
+  CrawlerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: glue.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: crawler-jdbc
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: CatalogoDoDiagnostico
+                Effect: Allow
+                Action:
+                  - glue:GetDatabase
+                  - glue:GetTable
+                  - glue:GetTables
+                  - glue:CreateTable
+                  - glue:UpdateTable
+                  - glue:GetPartition
+                  - glue:GetPartitions
+                  - glue:BatchGetPartition
+                  - glue:CreatePartition
+                  - glue:BatchCreatePartition
+                  - glue:UpdatePartition
+                  - glue:BatchUpdatePartition
+                  - glue:DeletePartition
+                  - glue:BatchDeletePartition
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog"
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:database/${GlueDatabase}"
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:table/${GlueDatabase}/*"
+              - Sid: LerConexoes
+                Effect: Allow
+                Action: glue:GetConnection
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog"
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:connection/${AWS::StackName}-jdbc-*"
+              - Sid: LerSecretDoBanco
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !GetAtt Db.MasterUserSecret.SecretArn
+              - Sid: DecifrarSecretPeloSecretsManager
+                Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub "secretsmanager.${AWS::Region}.amazonaws.com"
+              - Sid: LerJarDoDriver
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${Bucket.Arn}/*"
+              # Operacoes de rede do Glue para a ENI da conexao: nao aceitam escopo por recurso.
+              - Sid: RedeDaConexao
+                Effect: Allow
+                Action:
+                  - ec2:CreateNetworkInterface
+                  - ec2:DeleteNetworkInterface
+                  - ec2:DescribeNetworkInterfaces
+                  - ec2:DescribeSubnets
+                  - ec2:DescribeSecurityGroups
+                  - ec2:DescribeVpcEndpoints
+                  - ec2:DescribeRouteTables
+                  - ec2:DescribeVpcAttribute
+                Resource: "*"
+              - Sid: EtiquetasDaEni
+                Effect: Allow
+                Action:
+                  - ec2:CreateTags
+                  - ec2:DeleteTags
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*"
+              - Sid: LogsDoCrawler
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws-glue/crawlers*"
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  # Driver padrao: sem JDBC_DRIVER_JAR_URI nem JDBC_DRIVER_CLASS_NAME.
+  ConnectionPadrao:
+    Type: AWS::Glue::Connection
+    DependsOn:
+      - S3GatewayEndpoint
+      - SecretsManagerEndpoint
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      ConnectionInput:
+        Name: !Sub "${AWS::StackName}-jdbc-padrao"
+        ConnectionType: JDBC
+        ConnectionProperties:
+          JDBC_CONNECTION_URL: !Sub "jdbc:postgresql://${Db.Endpoint.Address}:${Db.Endpoint.Port}/diagdb"
+          SECRET_ID: !GetAtt Db.MasterUserSecret.SecretArn
+        PhysicalConnectionRequirements:
+          AvailabilityZone: !GetAtt SubnetA.AvailabilityZone
+          SubnetId: !Ref SubnetA
+          SecurityGroupIdList:
+            - !Ref GlueSecurityGroup
+
+  CrawlerPadrao:
+    Type: AWS::Glue::Crawler
+    Properties:
+      Name: !Sub "${AWS::StackName}-crawler-padrao"
+      Role: !GetAtt CrawlerRole.Arn
+      DatabaseName: !Ref GlueDatabase
+      TablePrefix: padrao_
+      Targets:
+        JdbcTargets:
+          - ConnectionName: !Ref ConnectionPadrao
+            Path: diagdb/public/%
+      SchemaChangePolicy:
+        UpdateBehavior: UPDATE_IN_DATABASE
+        DeleteBehavior: LOG
+      Tags:
+        Project: aws-data-engineer-workshop
+        Diagnostico: jdbc-crawler
+
+  # Driver proprio: so existe quando JdbcDriverJarKey e informado.
+  ConnectionProprio:
+    Type: AWS::Glue::Connection
+    Condition: UsarDriverProprio
+    DependsOn:
+      - S3GatewayEndpoint
+      - SecretsManagerEndpoint
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      ConnectionInput:
+        Name: !Sub "${AWS::StackName}-jdbc-proprio"
+        ConnectionType: JDBC
+        ConnectionProperties:
+          JDBC_CONNECTION_URL: !Sub "jdbc:postgresql://${Db.Endpoint.Address}:${Db.Endpoint.Port}/diagdb"
+          SECRET_ID: !GetAtt Db.MasterUserSecret.SecretArn
+          JDBC_DRIVER_JAR_URI: !Sub "s3://${Bucket}/${JdbcDriverJarKey}"
+          JDBC_DRIVER_CLASS_NAME: !Ref JdbcDriverClassName
+        PhysicalConnectionRequirements:
+          AvailabilityZone: !GetAtt SubnetA.AvailabilityZone
+          SubnetId: !Ref SubnetA
+          SecurityGroupIdList:
+            - !Ref GlueSecurityGroup
+
+  CrawlerProprio:
+    Type: AWS::Glue::Crawler
+    Condition: UsarDriverProprio
+    Properties:
+      Name: !Sub "${AWS::StackName}-crawler-proprio"
+      Role: !GetAtt CrawlerRole.Arn
+      DatabaseName: !Ref GlueDatabase
+      TablePrefix: proprio_
+      Targets:
+        JdbcTargets:
+          - ConnectionName: !Ref ConnectionProprio
+            Path: diagdb/public/%
+      SchemaChangePolicy:
+        UpdateBehavior: UPDATE_IN_DATABASE
+        DeleteBehavior: LOG
+      Tags:
+        Project: aws-data-engineer-workshop
+        Diagnostico: jdbc-crawler
+
+  # ------------------------------------------- Funcao de carga e limpeza
+  LoaderLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-carga"
+      RetentionInDays: 1
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  LoaderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: carga
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: LerSecretDoBanco
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !GetAtt Db.MasterUserSecret.SecretArn
+              - Sid: DecifrarSecretPeloSecretsManager
+                Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub "secretsmanager.${AWS::Region}.amazonaws.com"
+              - Sid: EsvaziarBucket
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                Resource: !GetAtt Bucket.Arn
+              - Sid: ApagarObjetos
+                Effect: Allow
+                Action:
+                  - s3:DeleteObject
+                Resource: !Sub "${Bucket.Arn}/*"
+              # Operacoes de ENI da Lambda em VPC: nao aceitam escopo por recurso.
+              - Sid: RedeDaFuncao
+                Effect: Allow
+                Action:
+                  - ec2:CreateNetworkInterface
+                  - ec2:DescribeNetworkInterfaces
+                  - ec2:DeleteNetworkInterface
+                  - ec2:DescribeSubnets
+                  - ec2:AssignPrivateIpAddresses
+                  - ec2:UnassignPrivateIpAddresses
+                Resource: "*"
+              - Sid: Logs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${LoaderLogGroup.Arn}:*"
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  LoaderFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-carga"
+      Description: Carrega dados ficticios no PostgreSQL, ajusta o hash da senha e esvazia o bucket no delete
+      Runtime: python3.13
+      Architectures:
+        - arm64
+      Handler: index.handler
+      MemorySize: 128
+      Timeout: 300
+      Role: !GetAtt LoaderRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref LoaderLogGroup
+      VpcConfig:
+        SubnetIds:
+          - !Ref SubnetA
+          - !Ref SubnetB
+        SecurityGroupIds:
+          - !Ref LoaderSecurityGroup
+      Code:
+        ZipFile: |
+          import base64, hashlib, hmac, json, os, socket, ssl, struct, time, urllib.request
+          import boto3
+
+          # Cliente minimo do protocolo PostgreSQL (consulta simples), sem dependencias externas.
+          # Ele tambem prova a autenticacao fora do Glue: informa o metodo que o servidor pediu.
+
+          def ler(s, n):
+              buf = b""
+              while len(buf) < n:
+                  parte = s.recv(n - len(buf))
+                  if not parte:
+                      raise ConnectionError("conexao encerrada pelo servidor")
+                  buf += parte
+              return buf
+
+          def receber(s):
+              codigo = ler(s, 1)
+              (tam,) = struct.unpack("!I", ler(s, 4))
+              return codigo, ler(s, tam - 4)
+
+          def enviar(s, codigo, corpo):
+              s.sendall(codigo + struct.pack("!I", len(corpo) + 4) + corpo)
+
+          def erro_pg(corpo):
+              campos = [c for c in corpo.split(b"\0") if c]
+              msgs = [c[1:].decode(errors="replace") for c in campos if c[:1] == b"M"]
+              return msgs[0] if msgs else "erro sem mensagem"
+
+          def conectar(host, usuario, senha, banco):
+              s = socket.create_connection((host, 5432), timeout=20)
+              s.sendall(struct.pack("!II", 8, 80877103))
+              if ler(s, 1) == b"S":
+                  # Dentro da VPC isolada; sem o bundle de CA do RDS na funcao, so cifra o canal.
+                  ctx = ssl.create_default_context()
+                  ctx.check_hostname = False
+                  ctx.verify_mode = ssl.CERT_NONE
+                  s = ctx.wrap_socket(s, server_hostname=host)
+              corpo = struct.pack("!I", 196608) + f"user\0{usuario}\0database\0{banco}\0\0".encode()
+              s.sendall(struct.pack("!I", len(corpo) + 4) + corpo)
+              pw = senha.encode()
+              metodo = "nenhum"
+              st = {}
+              while True:
+                  cod, p = receber(s)
+                  if cod == b"E":
+                      raise RuntimeError(erro_pg(p))
+                  if cod == b"Z":
+                      return s, metodo
+                  if cod != b"R":
+                      continue
+                  (tipo,) = struct.unpack("!I", p[:4])
+                  if tipo == 0:
+                      continue
+                  if tipo == 3:
+                      metodo = "texto-puro"
+                      enviar(s, b"p", pw + b"\0")
+                  elif tipo == 5:
+                      metodo = "md5"
+                      interno = hashlib.md5(pw + usuario.encode()).hexdigest()
+                      externo = "md5" + hashlib.md5(interno.encode() + p[4:8]).hexdigest()
+                      enviar(s, b"p", externo.encode() + b"\0")
+                  elif tipo == 10:
+                      metodo = "scram-sha-256"
+                      st["nonce"] = base64.b64encode(os.urandom(18)).decode()
+                      st["bare"] = "n=,r=" + st["nonce"]
+                      msg = ("n,," + st["bare"]).encode()
+                      enviar(s, b"p", b"SCRAM-SHA-256\0" + struct.pack("!I", len(msg)) + msg)
+                  elif tipo == 11:
+                      primeira = p[4:].decode()
+                      a = dict(x.split("=", 1) for x in primeira.split(","))
+                      if not a["r"].startswith(st["nonce"]):
+                          raise RuntimeError("nonce SCRAM invalido")
+                      salgada = hashlib.pbkdf2_hmac("sha256", pw, base64.b64decode(a["s"]), int(a["i"]))
+                      chave = hmac.new(salgada, b"Client Key", "sha256").digest()
+                      sem_prova = "c=biws,r=" + a["r"]
+                      auth = (st["bare"] + "," + primeira + "," + sem_prova).encode()
+                      assinatura = hmac.new(hashlib.sha256(chave).digest(), auth, "sha256").digest()
+                      prova = bytes(x ^ y for x, y in zip(chave, assinatura))
+                      st["servidor"] = hmac.new(hmac.new(salgada, b"Server Key", "sha256").digest(), auth, "sha256").digest()
+                      enviar(s, b"p", (sem_prova + ",p=" + base64.b64encode(prova).decode()).encode())
+                  elif tipo == 12:
+                      v = dict(x.split("=", 1) for x in p[4:].decode().split(","))["v"]
+                      if base64.b64decode(v) != st["servidor"]:
+                          raise RuntimeError("assinatura SCRAM do servidor invalida")
+                  else:
+                      raise RuntimeError(f"metodo de autenticacao nao suportado: {tipo}")
+
+          def executar(s, sql):
+              enviar(s, b"Q", sql.encode() + b"\0")
+              erro = None
+              while True:
+                  cod, p = receber(s)
+                  if cod == b"E":
+                      erro = erro_pg(p)
+                  if cod == b"Z":
+                      if erro:
+                          raise RuntimeError(erro)
+                      return
+
+          DADOS = (
+              "CREATE TABLE IF NOT EXISTS pedidos_ficticios ("
+              "id_pedido integer PRIMARY KEY, id_loja text, valor numeric(10,2), status text);"
+              "INSERT INTO pedidos_ficticios SELECT * FROM (VALUES "
+              "(1,'04',19.90,'pago'),(2,'09',54.35,'pago'),(3,'17',120.00,'cancelado'),"
+              "(4,'23',79.90,'pago'),(5,'04',33.10,'pago')) AS v(id_pedido,id_loja,valor,status) "
+              "WHERE NOT EXISTS (SELECT 1 FROM pedidos_ficticios);"
+          )
+
+          def carregar(props):
+              sm = boto3.client("secretsmanager")
+              seg = json.loads(sm.get_secret_value(SecretId=props["SecretArn"])["SecretString"])
+              usuario, senha = seg["username"], seg["password"]
+              ultimo = None
+              for _ in range(12):
+                  try:
+                      s, _m = conectar(props["Host"], usuario, senha, props["Database"])
+                      break
+                  except (OSError, RuntimeError) as exc:
+                      ultimo = exc
+                      time.sleep(10)
+              else:
+                  raise ultimo
+              lit = senha.replace("'", "''")
+              executar(s, f"SET password_encryption = '{props['PasswordEncryption']}'; "
+                          f"ALTER ROLE \"{usuario}\" PASSWORD '{lit}'; " + DADOS)
+              s.close()
+              s2, metodo = conectar(props["Host"], usuario, senha, props["Database"])
+              s2.close()
+              return {"AuthMethod": metodo}
+
+          def esvaziar(bucket):
+              s3 = boto3.client("s3")
+              while True:
+                  try:
+                      page = s3.list_objects_v2(Bucket=bucket, MaxKeys=1000)
+                  except s3.exceptions.NoSuchBucket:
+                      return
+                  itens = [{"Key": o["Key"]} for o in page.get("Contents", [])]
+                  if not itens:
+                      return
+                  s3.delete_objects(Bucket=bucket, Delete={"Objects": itens, "Quiet": True})
+
+          def responder(event, context, status, motivo, dados=None):
+              corpo = json.dumps({
+                  "Status": status, "Reason": f"{motivo} (log: {context.log_stream_name})"[:1000],
+                  "PhysicalResourceId": event.get("PhysicalResourceId") or "diagnostico-jdbc-carga",
+                  "StackId": event["StackId"], "RequestId": event["RequestId"],
+                  "LogicalResourceId": event["LogicalResourceId"], "Data": dados or {}}).encode()
+              req = urllib.request.Request(event["ResponseURL"], data=corpo, method="PUT",
+                                           headers={"Content-Type": "", "Content-Length": str(len(corpo))})
+              urllib.request.urlopen(req, timeout=30)
+
+          def handler(event, context):
+              props = event["ResourceProperties"]
+              try:
+                  dados = {}
+                  if event["RequestType"] in ("Create", "Update"):
+                      dados = carregar(props)
+                  elif event["RequestType"] == "Delete":
+                      esvaziar(props["Bucket"])
+                  responder(event, context, "SUCCESS", "ok", dados)
+              except Exception as exc:
+                  print(f"erro: {type(exc).__name__}: {exc}")
+                  responder(event, context, "FAILED", f"{type(exc).__name__}: {exc}")
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Diagnostico
+          Value: jdbc-crawler
+
+  # Os endpoints e o bucket precisam existir para a funcao responder ao CloudFormation e
+  # para o delete esvaziar o bucket antes de ele ser removido.
+  DadosFicticios:
+    Type: Custom::DadosFicticios
+    DependsOn:
+      - DbParameterGroup
+      - S3GatewayEndpoint
+      - SecretsManagerEndpoint
+      - RouteTableAssociationA
+      - RouteTableAssociationB
+      - LoaderLogGroup
+      - BucketPolicy
+    Properties:
+      ServiceToken: !GetAtt LoaderFunction.Arn
+      ServiceTimeout: 300
+      Host: !GetAtt Db.Endpoint.Address
+      Database: diagdb
+      SecretArn: !GetAtt Db.MasterUserSecret.SecretArn
+      PasswordEncryption: !Ref PasswordEncryption
+      Bucket: !Ref Bucket
+
+Outputs:
+  Bucket:
+    Description: Bucket do diagnostico (enviar o JAR do driver proprio aqui)
+    Value: !Ref Bucket
+  DbInstanceIdentifier:
+    Description: Identificador da instancia RDS
+    Value: !Ref Db
+  DbEndpoint:
+    Description: Endpoint do banco (so alcancavel dentro da VPC)
+    Value: !GetAtt Db.Endpoint.Address
+  SecretArn:
+    Description: Secret gerenciado pelo RDS com usuario e senha
+    Value: !GetAtt Db.MasterUserSecret.SecretArn
+  VpcId:
+    Description: VPC do diagnostico (Reachability Analyzer e Flow Logs)
+    Value: !Ref Vpc
+  GlueSubnetId:
+    Description: Subnet da conexao do Glue (origem da ENI do Glue)
+    Value: !Ref SubnetA
+  GlueSecurityGroupId:
+    Description: Security group da ENI do Glue
+    Value: !Ref GlueSecurityGroup
+  DbSecurityGroupId:
+    Description: Security group do banco (destino, porta 5432)
+    Value: !Ref DbSecurityGroup
+  FlowLogGroupName:
+    Description: Grupo de logs dos VPC Flow Logs
+    Value: !Ref FlowLogGroup
+  GlueDatabaseName:
+    Description: Database do Glue onde os crawlers gravam as tabelas
+    Value: !Ref GlueDatabase
+  ConnectionPadrao:
+    Description: Conexao JDBC com driver padrao
+    Value: !Ref ConnectionPadrao
+  CrawlerPadrao:
+    Description: Crawler com driver padrao
+    Value: !Ref CrawlerPadrao
+  ConnectionProprio:
+    Condition: UsarDriverProprio
+    Description: Conexao JDBC com driver proprio
+    Value: !Ref ConnectionProprio
+  CrawlerProprio:
+    Condition: UsarDriverProprio
+    Description: Crawler com driver proprio
+    Value: !Ref CrawlerProprio
+  AuthMethod:
+    Description: Metodo de autenticacao que o servidor pediu na reconexao da funcao de carga
+    Value: !GetAtt DadosFicticios.AuthMethod
