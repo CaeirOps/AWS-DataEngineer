@@ -237,6 +237,11 @@ O lint de conteúdo roda como testes pytest dentro do job `tests` do CI, que já
     - Descrever o lint antes de abrir PR de módulo, como rodar o e2e de um módulo com o Python principal e que o solver do e2e deve mudar junto com o `scenario.md` da prática
     - Citar o ADR-0011 ("cada prática pela trilha CLI com falha antes e acerto depois") e o item 2 da issue #24 como origem da validação antes e depois de cada prática
     - _Requirements: 8.6, 11.1, 12.7_
+  - [x] 6.5 Modo `--sem-docker` do e2e, documentado e registrado no ADR-0014
+    - `scripts/e2e_modulo.py` ganha `--sem-docker` (`LocalPlatform`, `resolve_temporary_credentials`, `build_deps(..., sem_docker)`), coberto em `tests/unit/test_e2e_modulo.py` com dependências falsas: pré-condições, recusa de chaves de longa duração, expiração e encerramento do processo no `finally`, inclusive com `KeyboardInterrupt`
+    - ADR-0014 (decisão 8), `requirements.md` (7.11 a 7.13), `design.md` (seção 5), `handoff.md` e `CONTRIBUTING.md` atualizados
+    - Nota (Kiro Web): o sandbox não tem Docker; o container e o gateway já são testados no CI (ADR-0015). O modo não exercita container, gateway nem allowlist de rede e nunca foi executado na conta AWS
+    - _Requirements: 7.11, 7.12, 7.13_
 
 - [x] 7. Checkpoint - Garantir que todos os testes passam antes de usar a conta AWS
   - Executar `env -u WORKSHOP_PORT .venv/bin/python -m pytest tests -q -rs` e `.venv/bin/python scripts/lint_content.py`; nenhuma task seguinte (8 e 9) começa com falha aqui

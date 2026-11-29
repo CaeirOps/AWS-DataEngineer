@@ -293,6 +293,17 @@ Uso, sempre com o Python_Principal (Requirement 11.1):
 
 Valores aceitos: `01`, `1`, `lab-01`, `02`, `2`, `lab-02`. Não há opção para pular a confirmação. O CI não executa o script (Requirement 7.8).
 
+#### Modo `--sem-docker`
+
+`python scripts/e2e_modulo.py 01 --sem-docker` troca só a Plataforma. O restante do fluxo (`run_e2e`, solvers, Teardown, conferência de Sobras) é o mesmo. O modo Docker continua sendo o padrão. A decisão está no ADR-0014 (decisão 8).
+
+- `build_deps(lab_id, env, sem_docker)` monta `Deps` com `LocalPlatform` no lugar de `IsolatedPlatform`, sem checar o Docker, e `NO_DOCKER_NOTICE` avisa que container e gateway não são exercitados.
+- `resolve_temporary_credentials(env, profile, export, now)`: com chaves no ambiente, exige `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` e `AWS_CREDENTIAL_EXPIRATION` (a expiração real, sem valor presumido); sem `AWS_SESSION_TOKEN`, recusa como chave de longa duração (ADR-0002). Sem chaves, usa `host_credentials.export_credentials(profile)` (SSO ou `aws login`). Credencial expirada é recusada. Os erros saem com código 3.
+- `LocalPlatform` inicia `app.server:create_app` com `werkzeug.serving.make_server('127.0.0.1', 5052, ...)`, nunca em `0.0.0.0`. O ambiente do filho é mínimo (`PATH`, `HOME`, proxy e CA), mais `WORKSHOP_PORT`, `WORKSHOP_PROGRESS_FILE` em diretório temporário, `AWS_DEFAULT_REGION`, arquivos de credenciais e config apontando para `os.devnull`, metadados EC2 desligados e as variáveis de `host_credentials.to_environment`, que inclui `WORKSHOP_CREDENTIALS_EXPIRATION`.
+- A prontidão vem de `GET /health` com limite de 60 s. Se o processo morrer ou o limite estourar, o filho é parado e as últimas linhas do log saem mascaradas.
+- O filho roda com `start_new_session` (em Windows, novo grupo de processos), então o Ctrl+C do terminal atinge só o script. `down()` é idempotente: `terminate`, depois `kill` se passar de 10 s, e remove o diretório temporário. O `finally` de `run_e2e` o chama, inclusive após `KeyboardInterrupt`.
+- `refresh()` resolve as credenciais de novo e reinicia o processo, sem derrubar o servidor atual se a renovação falhar.
+
 #### Códigos de saída
 
 | Código | Significado |

@@ -23,6 +23,7 @@ Restrições:
 5. **Validação antes e depois de cada prática.** Para cada step `task`, o e2e aciona o validador antes da ação (deve reprovar) e depois dela (deve aprovar). Onde o validador tem um ramo de erro explícito, o e2e também executa o erro de propósito e confirma a reprovação antes da correção. A exigência vem do ADR-0011 e do item 2 da issue #24.
 6. **O step 15 do Módulo 01 fica fora do e2e do MVP.** É a replicação entre Regions. A prática é opcional, gera custo e usa duas Regions, o que aumenta o custo e a superfície de sobras (bucket em outra Region e uma role fora da stack).
 7. **Correção do viés dos quizzes.** A mesma entrega reordena as alternativas dos três quizzes para cumprir o limite, movendo cada alternativa inteira (texto e explicação) e atualizando `correct`, sem alterar a nota de nenhuma questão.
+8. **Modo `--sem-docker` do e2e, usado no Kiro Web.** O sandbox do Kiro Web não tem Docker. O e2e ganha a opção `--sem-docker`, que sobe a aplicação como processo local (`app.server:create_app`), só em `127.0.0.1:5052`, sem `start.py` nem Docker Compose, e chama a mesma API com os mesmos cabeçalhos. O modo Docker continua sendo o padrão. O container e o gateway de saída já são testados no CI (ADR-0015; `tests/security/test_container_credentials.py` e `tests/security/test_egress.py`), então o e2e no Kiro Web não precisa repetir essa cobertura. Nesse modo só valem credenciais temporárias (ADR-0002): `AWS_SESSION_TOKEN` junto com as chaves, ou um provedor que renova a sessão (SSO ou `aws login`). Chaves de longa duração são recusadas. `WORKSHOP_CREDENTIALS_EXPIRATION` vem da expiração real das credenciais (`AWS_CREDENTIAL_EXPIRATION` no ambiente ou a expiração devolvida pelo provedor), sem valor fixo, e credencial já expirada é recusada.
 
 ## Alternativas rejeitadas
 - Um job de CI próprio para o lint: exigiria alterar os checks obrigatórios do GitHub, uma ação fora do repositório. Rodar o lint como testes no job `tests` dá o mesmo bloqueio sem essa mudança.
@@ -31,6 +32,7 @@ Restrições:
 - Rodar os dois módulos no mesmo comando do e2e: aumenta o custo e o risco de sobras numa única execução, e dificulta o diagnóstico.
 - Embaralhar as alternativas na hora de servir o quiz: não corrige o conteúdo medido pelo lint e torna o quiz irreproduzível.
 - Incluir o step 15 do Módulo 01 no e2e: ver a decisão 6.
+- Tornar `--sem-docker` o padrão ou aceitar chaves de longa duração para facilitar o uso: enfraqueceria o ADR-0002. O modo Docker segue como padrão porque é o que exercita o container e o gateway.
 
 ## Consequências
 - O merge de conteúdo dos Módulos 00, 01 e 02 passa a ser bloqueado pelo check `tests` quando houver violação do lint. Novas regras entram por mudança no script, com teste.
@@ -39,3 +41,5 @@ Restrições:
 - O workflow de links só pode ser executado depois de chegar à branch padrão (`main`), e a verificação dele acontece depois dessa chegada.
 - A replicação entre Regions do Módulo 01 continua sem teste automatizado. Se for incluída depois, um ADR novo substitui este ponto.
 - Outros indícios de viés do quiz, como o tamanho da alternativa correta, não são medidos nesta entrega e ficam para uma issue de acompanhamento.
+- O e2e com `--sem-docker` não exercita container, gateway nem allowlist de rede. Ele não substitui os testes de segurança do CI e não prova que o modo Docker funciona.
+- Em `--sem-docker`, o processo da aplicação roda com as credenciais temporárias do executor, sem o isolamento do container. O processo escuta só em `127.0.0.1:5052`, usa um diretório temporário e é encerrado no `finally`, inclusive com Ctrl+C.

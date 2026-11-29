@@ -140,6 +140,9 @@ Os pontos abaixo ficaram em aberto na fase de esclarecimento. Cada um vale como 
 8. THE CI SHALL excluir o Teste_E2E da execução automática.
 9. THE suíte de testes SHALL conter um teste de unidade obrigatório, com dependências falsas (sem AWS, Docker nem rede), que simula `KeyboardInterrupt` durante o deploy e durante os steps do Teste_E2E e confirma que o Teardown e a conferência de Sobras são chamados e que o código de saída é 130.
 10. WHERE o Executor quiser conferir o Ctrl+C real, THE conferência manual SHALL ser opcional (durante o deploy e durante os steps de um Módulo_Alvo_E2E) e SHALL ser citada no corpo do PR, com o resultado ou com a indicação de que não foi feita.
+11. WHERE o Executor passar `--sem-docker` (ADR-0014, decisão 8), THE Teste_E2E SHALL subir a aplicação como processo local (`app.server:create_app`) somente em `127.0.0.1:5052`, sem `start.py` nem Docker Compose, e SHALL chamar a mesma API com os mesmos cabeçalhos; o modo Docker SHALL continuar sendo o padrão.
+12. WHERE `--sem-docker` estiver ativo, THE Teste_E2E SHALL aceitar somente credenciais temporárias (`AWS_SESSION_TOKEN` ou um provedor que renova a sessão), SHALL recusar chaves de longa duração com código de saída 3 antes de criar qualquer recurso (ADR-0002) e SHALL definir `WORKSHOP_CREDENTIALS_EXPIRATION` a partir da expiração real das credenciais, sem valor fixo.
+13. THE suíte de testes SHALL cobrir o modo `--sem-docker` com dependências falsas (sem AWS, Docker nem rede): as pré-condições, a recusa de chaves de longa duração, a expiração e o encerramento do processo no `finally`, inclusive com `KeyboardInterrupt`.
 
 ### Requirement 8: Validação antes e depois de cada prática
 
