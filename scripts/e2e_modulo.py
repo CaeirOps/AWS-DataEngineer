@@ -5,6 +5,13 @@ Uso, sempre com o Python principal do repositorio:
 
     .venv/bin/python scripts/e2e_modulo.py 01
     .venv/bin/python scripts/e2e_modulo.py 02
+    .venv/bin/python scripts/e2e_modulo.py --sem-docker 01
+
+Com `--sem-docker` (sandbox do Kiro Web, sem Docker) a Plataforma sobe como processo local
+(`app.server:create_app`) so em 127.0.0.1:5052, sem `start.py` nem Docker Compose, e so
+credenciais temporarias sao aceitas (ADR-0002): AWS_SESSION_TOKEN com AWS_CREDENTIAL_EXPIRATION,
+ou um profile SSO/`aws login`. O container e o gateway ficam para o CI (ADR-0015). O modo Docker
+continua sendo o padrao.
 
 Valores aceitos para o modulo: 01, 1, lab-01, 02, 2, lab-02. Um modulo por execucao.
 
@@ -1247,7 +1254,8 @@ def build_solvers(lab_id: str) -> Dict[str, Solver]:
 # Orquestracao: pre-condicoes, Aviso de custo, Plataforma isolada e deploy
 # ---------------------------------------------------------------------------
 
-USAGE = "Uso: .venv/bin/python scripts/e2e_modulo.py 01|02"
+SEM_DOCKER_FLAG = "--sem-docker"
+USAGE = "Uso: .venv/bin/python scripts/e2e_modulo.py [--sem-docker] 01|02"
 CONFIRM_ANSWER = "sim"
 DEPLOY_POLL_SECONDS = 10
 DEPLOY_TIMEOUT_SECONDS = 20 * 60
@@ -1915,6 +1923,237 @@ class IsolatedPlatform:
         return code == 0
 
 
+# ---------------------------------------------------------------------------
+# Modo --sem-docker: a aplicacao sobe como processo local
+# ---------------------------------------------------------------------------
+
+LOCAL_HEALTH_TIMEOUT_SECONDS = 60
+LOCAL_HEALTH_POLL_SECONDS = 0.5
+LOCAL_STOP_TIMEOUT_SECONDS = 10
+NO_DOCKER_NOTICE = (
+    "Modo --sem-docker: a Plataforma sobe como processo local em 127.0.0.1:%d. "
+    "O container e o gateway de saida nao sao exercitados aqui (cobertos no CI, ADR-0015)." % E2E_PORT
+)
+_ENV_EXPIRATION = "AWS_CREDENTIAL_EXPIRATION"
+_CHILD_PASSTHROUGH = (
+    "PATH", "LANG", "LC_ALL", "TMPDIR", "HOME", "SYSTEMROOT",
+    "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
+    "AWS_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "SSL_CERT_FILE",
+)
+# Bind sempre em 127.0.0.1 e na porta do e2e; nada de 0.0.0.0.
+LOCAL_LAUNCHER = (
+    "import os\n"
+    "from werkzeug.serving import make_server\n"
+    "from app.server import create_app\n"
+    "port = int(os.environ['WORKSHOP_PORT'])\n"
+    "make_server('127.0.0.1', port, create_app({'workshop_port': port}), threaded=True).serve_forever()\n"
+)
+
+
+def resolve_temporary_credentials(
+    env: Mapping[str, str],
+    profile: str,
+    export: Optional[Callable[[str], Any]] = None,
+    now: Optional[Callable[[], Any]] = None,
+) -> Any:
+    """Credenciais temporarias para o modo --sem-docker (ADR-0002). Nunca longa duracao.
+
+    Com chaves no ambiente, exige as tres variaveis e `AWS_CREDENTIAL_EXPIRATION`
+    (a expiracao real; nenhum valor e presumido). Sem chaves, usa o provedor que
+    renova a sessao (`host_credentials.export_credentials`). Credencial expirada e recusada.
+    Nenhuma mensagem contem valores de credenciais.
+    """
+    from datetime import datetime, timezone
+
+    _ensure_repo_on_path()
+    import host_credentials
+
+    clock = now or (lambda: datetime.now(timezone.utc))
+    present = [name for name in _CREDENTIAL_VARS if (env.get(name) or "").strip()]
+    if present:
+        access = (env.get("AWS_ACCESS_KEY_ID") or "").strip()
+        secret = (env.get("AWS_SECRET_ACCESS_KEY") or "").strip()
+        token = (env.get("AWS_SESSION_TOKEN") or "").strip()
+        if not token:
+            raise host_credentials.LongLivedCredentialsError(
+                "chaves de longa duracao no ambiente (sem AWS_SESSION_TOKEN) sao recusadas "
+                "pelo workshop (ADR-0002). Use credenciais temporarias."
+            )
+        if not access or not secret:
+            raise host_credentials.CredentialsExportError(
+                "o ambiente precisa de AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY e AWS_SESSION_TOKEN juntos."
+            )
+        raw = (env.get(_ENV_EXPIRATION) or "").strip()
+        if not raw:
+            raise host_credentials.CredentialsExportError(
+                "defina %s com a expiracao real das credenciais (ISO 8601). Obtenha-a com "
+                "`aws configure export-credentials --profile <profile>` (campo Expiration) "
+                "ou use um profile SSO/`aws login`, sem chaves no ambiente." % _ENV_EXPIRATION
+            )
+        try:
+            expiration = host_credentials._parse_expiration(raw)
+        except ValueError:
+            raise host_credentials.CredentialsExportError(
+                "%s em formato invalido (use ISO 8601, por exemplo 2030-01-01T12:00:00Z)." % _ENV_EXPIRATION
+            ) from None
+        creds = host_credentials.TempCredentials(
+            access_key_id=access,
+            secret_access_key=secret,
+            session_token=token,
+            expiration=expiration,
+        )
+    else:
+        creds = (export or host_credentials.export_credentials)(profile)
+    if creds.expiration <= clock():
+        raise host_credentials.CredentialsExportError(
+            "as credenciais temporarias ja expiraram. Renove a sessao e tente de novo."
+        )
+    return creds
+
+
+class LocalPlatform:
+    """Sobe e derruba a Plataforma do e2e como processo local (`app.server:create_app`),
+    so em 127.0.0.1:5052, sem `start.py` e sem Docker Compose."""
+
+    def __init__(
+        self,
+        env: Mapping[str, str],
+        profile: str = "default",
+        export: Optional[Callable[[str], Any]] = None,
+        popen: Optional[Callable[..., Any]] = None,
+        health: Optional[Callable[[int], bool]] = None,
+        clock: Optional[Callable[[], float]] = None,
+        sleep: Optional[Callable[[float], None]] = None,
+        now: Optional[Callable[[], Any]] = None,
+        out: Optional[Callable[[str], None]] = None,
+        health_timeout: float = LOCAL_HEALTH_TIMEOUT_SECONDS,
+    ):
+        self.env = env
+        self.profile = profile
+        self._export = export
+        self._popen = popen or subprocess.Popen
+        self._health = health or self._http_health
+        self._clock = clock or time.monotonic
+        self._sleep = sleep or time.sleep
+        self._now = now
+        self._out = out or (lambda text: print(text, flush=True))
+        self._health_timeout = health_timeout
+        self.tmpdir: Optional[Path] = None
+        self.proc: Any = None
+        self.child_env: Dict[str, str] = {}
+
+    @staticmethod
+    def _http_health(port: int) -> bool:
+        import urllib.request
+
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with opener.open("http://127.0.0.1:%d/health" % port, timeout=2) as resp:
+                return resp.status == 200
+        except Exception:  # noqa: BLE001 - ainda nao esta de pe
+            return False
+
+    def _credentials(self) -> Any:
+        return resolve_temporary_credentials(self.env, self.profile, self._export, self._now)
+
+    def _build_env(self, creds: Any, tmpdir: Path) -> Dict[str, str]:
+        import host_credentials
+
+        child = {k: self.env[k] for k in _CHILD_PASSTHROUGH if self.env.get(k)}
+        child.update(
+            {
+                "WORKSHOP_PORT": str(E2E_PORT),
+                "WORKSHOP_PROGRESS_FILE": str(tmpdir / "progress" / "progress.json"),
+                "AWS_DEFAULT_REGION": (self.env.get("AWS_DEFAULT_REGION") or "").strip() or "us-east-1",
+                "AWS_SHARED_CREDENTIALS_FILE": os.devnull,
+                "AWS_CONFIG_FILE": os.devnull,
+                "AWS_EC2_METADATA_DISABLED": "true",
+            }
+        )
+        child.update(host_credentials.to_environment(creds))
+        return child
+
+    def _spawn(self, creds: Any) -> bool:
+        """Sobe o processo e espera o /health. Em falha, para o processo e devolve False."""
+        assert self.tmpdir is not None
+        self.child_env = self._build_env(creds, self.tmpdir)
+        kwargs: Dict[str, Any] = {"cwd": str(REPO_ROOT), "env": self.child_env}
+        if os.name == "nt":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        else:
+            kwargs["start_new_session"] = True  # o Ctrl+C do terminal nao atinge o filho
+        log_path = self.tmpdir / "platform.log"
+        with open(str(log_path), "ab") as log:
+            self.proc = self._popen(
+                [sys.executable, "-c", LOCAL_LAUNCHER], stdout=log, stderr=subprocess.STDOUT, **kwargs
+            )
+        deadline = self._clock() + self._health_timeout
+        while True:
+            if self.proc.poll() is not None:
+                break
+            if self._health(E2E_PORT):
+                return True
+            if self._clock() >= deadline:
+                break
+            self._sleep(LOCAL_HEALTH_POLL_SECONDS)
+        self._stop_process()
+        self._show_log_tail(log_path)
+        return False
+
+    def _show_log_tail(self, log_path: Path) -> None:
+        try:
+            lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-15:]
+        except OSError:
+            return
+        text = mask_credentials(sanitize("\n".join(lines)), self.child_env)
+        if text.strip():
+            self._out("Ultimas linhas do log da Plataforma local:\n%s" % text)
+
+    def _stop_process(self) -> None:
+        proc, self.proc = self.proc, None
+        if proc is None or proc.poll() is not None:
+            return
+        try:
+            proc.terminate()
+            proc.wait(timeout=LOCAL_STOP_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            try:
+                proc.wait(timeout=LOCAL_STOP_TIMEOUT_SECONDS)
+            except subprocess.TimeoutExpired:
+                pass
+        except BaseException:  # Ctrl+C durante a espera: mata e relanca
+            proc.kill()
+            raise
+
+    def up(self) -> bool:
+        creds = self._credentials()
+        self.tmpdir = Path(tempfile.mkdtemp(prefix="workshop-e2e-"))
+        (self.tmpdir / "progress").mkdir()
+        return self._spawn(creds)
+
+    def refresh(self) -> bool:
+        """Re-resolve as credenciais e reinicia o processo com elas. Sem derrubar se falhar."""
+        if self.tmpdir is None:
+            return False
+        try:
+            creds = self._credentials()
+        except Exception:  # noqa: BLE001 - mantem o servidor atual
+            return False
+        self._stop_process()
+        return self._spawn(creds)
+
+    def down(self) -> bool:
+        """Idempotente. Nunca deixa o processo vivo; remove o diretorio temporario."""
+        try:
+            self._stop_process()
+        finally:
+            if self.tmpdir is not None:
+                shutil.rmtree(str(self.tmpdir), ignore_errors=True)
+                self.tmpdir = None
+        return True
+
+
 def docker_is_available() -> bool:
     try:
         proc = subprocess.run(
@@ -1928,14 +2167,22 @@ def docker_is_available() -> bool:
     return proc.returncode == 0
 
 
-def build_deps(lab_id: str, env: Mapping[str, str]) -> Deps:
-    """Dependencias reais (Docker, boto3, API local). Usado so por `main`."""
+def build_deps(lab_id: str, env: Mapping[str, str], sem_docker: bool = False) -> Deps:
+    """Dependencias reais (Docker, boto3, API local). Usado so por `main`.
+
+    Com `sem_docker`, a Plataforma e um processo local (`LocalPlatform`) e so credenciais
+    temporarias sao aceitas.
+    """
     _ensure_repo_on_path()
     import host_credentials
     import start
 
     aws = AwsAccount(env=env)
-    platform = IsolatedPlatform(env)
+    if sem_docker:
+        profile = _profile_of(env)
+        platform: Any = LocalPlatform(env, profile=profile)
+    else:
+        platform = IsolatedPlatform(env)
 
     def ask(prompt: str) -> str:
         try:
@@ -1947,8 +2194,12 @@ def build_deps(lab_id: str, env: Mapping[str, str]) -> Deps:
         out=lambda text: print(text, flush=True),
         ask=ask,
         check_port=lambda port: start.default_port_checker(port) is None,
-        export_credentials=host_credentials.export_credentials,
-        docker_available=docker_is_available,
+        export_credentials=(
+            (lambda prof: resolve_temporary_credentials(env, prof))
+            if sem_docker
+            else host_credentials.export_credentials
+        ),
+        docker_available=None if sem_docker else docker_is_available,
         caller_identity=aws.account_id,
         platform_up=platform.up,
         platform_down=platform.down,
@@ -1969,15 +2220,19 @@ def main(
 ) -> int:
     """Ponto de entrada. Argumento invalido sai com 2 antes de qualquer chamada externa."""
     args = list(sys.argv[1:] if argv is None else argv)
-    lab_id = parse_module(args[0]) if len(args) == 1 else ""
+    sem_docker = SEM_DOCKER_FLAG in args
+    positional = [a for a in args if a != SEM_DOCKER_FLAG]
+    lab_id = parse_module(positional[0]) if len(positional) == 1 and args.count(SEM_DOCKER_FLAG) <= 1 else ""
     if not lab_id:
         print("%s\nModulos aceitos: 01 e 02 (um por execucao)." % USAGE, file=sys.stderr)
         return EXIT_USAGE
     environment = os.environ if env is None else env
     if deps is None:
-        deps = build_deps(lab_id, environment)
+        deps = build_deps(lab_id, environment, sem_docker=sem_docker)
     elif deps.env is None:
         deps.env = environment
+    if sem_docker:
+        _say(deps, NO_DOCKER_NOTICE)
     return run_e2e(lab_id, deps)
 
 
