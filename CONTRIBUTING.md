@@ -84,7 +84,7 @@ Mudanças nos arquivos abaixo exigem revisão e aprovação do mantenedor, e a d
 - CI e automações: `.github/`;
 - testes de segurança: `tests/security/`;
 - licenças e avisos: `LICENSE`, `LICENSE-CONTENT` e `NOTICE`;
-- instruções para agentes de IA e plano do projeto: `.kiro/` (o steering orienta o agente de quem abre o repositório, por isso uma mudança maliciosa ali funcionaria como injeção de instruções);
+- instruções para agentes de IA e plano do projeto: `AGENTS.md` e `.kiro/` (eles orientam o agente de quem abre o repositório, por isso uma mudança maliciosa ali funcionaria como injeção de instruções);
 - registros de decisão: `docs/adr/`.
 
 ## Decisões do projeto (ADR)
@@ -93,7 +93,7 @@ As decisões de arquitetura e de produto ficam em [`docs/adr/`](docs/adr/README.
 
 ## Usando agentes de IA
 
-Você pode usar agentes de IA para contribuir. O repositório traz instruções para eles em `.kiro/steering/projeto.md`, que o Kiro carrega automaticamente e que outros agentes podem ler. As regras são as mesmas para pessoas e agentes:
+Você pode usar agentes de IA para contribuir. O repositório traz instruções para eles no [`AGENTS.md`](AGENTS.md), na raiz, que o Kiro carrega automaticamente e que a maioria dos assistentes de IA lê. As regras são as mesmas para pessoas e agentes:
 
 - você é responsável pelo que envia: revise o código, o conteúdo e os comandos gerados antes do commit;
 - o DCO continua valendo: ao assinar, você declara que tem o direito de enviar a contribuição;

@@ -1,0 +1,111 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Guardrails (SCP) da conta AWS dedicada ao desenvolvimento do workshop. Implantar
+  na conta de gerenciamento do AWS Organizations. Limita as Regions, proibe
+  credenciais de longa duracao e protege a role do agente, a trilha do CloudTrail
+  e o budget contra alteracoes feitas por principais que nao sejam do Identity Center.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    why: >-
+      O agente do Kiro Web pode criar roles na conta de desenvolvimento. A SCP vale
+      para todos os principais da conta, inclusive roles criadas pelo agente, por
+      isso e o limite real do que pode acontecer nela (ADR-0015).
+    must:
+      - Aplicar so a conta dedicada ao desenvolvimento, nunca a contas com cargas reais.
+      - Nao pode ter Allow; so Deny. O FullAWSAccess padrao continua anexado.
+
+Parameters:
+  ContaDeDesenvolvimento:
+    Type: String
+    AllowedPattern: "^[0-9]{12}$"
+    Description: ID da conta AWS dedicada ao desenvolvimento do workshop
+  RegionsPermitidas:
+    Type: CommaDelimitedList
+    Default: "us-east-1,sa-east-1"
+    Description: Regions em que o desenvolvimento pode criar recursos
+  NomeDaRoleDoAgente:
+    Type: String
+    Default: kiro-web-agente
+    AllowedPattern: "^[A-Za-z0-9+=,.@_-]{1,64}$"
+    Description: Nome da role que o Kiro Web assume na conta de desenvolvimento
+
+Resources:
+  GuardrailsDesenvolvimento:
+    Type: AWS::Organizations::Policy
+    Properties:
+      Name: workshop-desenvolvimento-guardrails
+      Description: Guardrails da conta de desenvolvimento do workshop (ADR-0015)
+      Type: SERVICE_CONTROL_POLICY
+      TargetIds:
+        - !Ref ContaDeDesenvolvimento
+      Content:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: SoRegionsPermitidas
+            Effect: Deny
+            NotAction:
+              - "account:*"
+              - "budgets:*"
+              - "ce:*"
+              - "cloudfront:*"
+              - "health:*"
+              - "iam:*"
+              - "kms:*"
+              - "organizations:*"
+              - "pricing:*"
+              - "route53:*"
+              - "s3:GetAccountPublicAccessBlock"
+              - "s3:ListAllMyBuckets"
+              - "s3:PutAccountPublicAccessBlock"
+              - "sts:*"
+              - "support:*"
+              - "trustedadvisor:*"
+              - "wafv2:*"
+            Resource: "*"
+            Condition:
+              StringNotEquals:
+                aws:RequestedRegion: !Ref RegionsPermitidas
+          - Sid: SemCredenciaisDeLongaDuracao
+            Effect: Deny
+            Action:
+              - iam:CreateUser
+              - iam:CreateAccessKey
+              - iam:CreateLoginProfile
+              - iam:UpdateLoginProfile
+            Resource: "*"
+          - Sid: ProtegerRoleDoAgente
+            Effect: Deny
+            Action:
+              - iam:AttachRolePolicy
+              - iam:DeleteRole
+              - iam:DeleteRolePermissionsBoundary
+              - iam:DeleteRolePolicy
+              - iam:DetachRolePolicy
+              - iam:PutRolePermissionsBoundary
+              - iam:PutRolePolicy
+              - iam:UpdateAssumeRolePolicy
+              - iam:UpdateRole
+            Resource: !Sub "arn:${AWS::Partition}:iam::*:role/${NomeDaRoleDoAgente}"
+            Condition:
+              ArnNotLike:
+                aws:PrincipalArn: !Sub "arn:${AWS::Partition}:iam::*:role/aws-reserved/sso.amazonaws.com/*"
+          - Sid: ProtegerTrilhaEBudget
+            Effect: Deny
+            Action:
+              - cloudtrail:DeleteTrail
+              - cloudtrail:PutEventSelectors
+              - cloudtrail:StopLogging
+              - cloudtrail:UpdateTrail
+              - budgets:ModifyBudget
+              - budgets:DeleteBudgetAction
+            Resource: "*"
+            Condition:
+              ArnNotLike:
+                aws:PrincipalArn: !Sub "arn:${AWS::Partition}:iam::*:role/aws-reserved/sso.amazonaws.com/*"
+          - Sid: NaoSairDaOrganizacao
+            Effect: Deny
+            Action: organizations:LeaveOrganization
+            Resource: "*"

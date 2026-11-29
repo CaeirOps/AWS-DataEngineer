@@ -18,7 +18,7 @@ jobs:
   tests:
     name: tests
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
         with:
@@ -33,8 +33,25 @@ jobs:
         run: |
           python -m pip install --require-hashes -r requirements.txt
           python -m pip install -r requirements-dev.txt
-      - name: pytest (unitários)
-        run: python -m pytest tests/unit tests/security -q
+      - name: pytest (unitários, integração e segurança)
+        run: python -m pytest tests -q -rs
+      # Testes com Docker (ADR-0015): credenciais fictícias no container e
+      # saída de rede só pela allowlist. Antes rodavam só na máquina de quem
+      # desenvolve; no CI rodam em todo PR, sem nenhuma credencial real.
+      - name: Container sem credenciais reais (Docker)
+        env:
+          WORKSHOP_CONTAINER_TEST: "1"
+        run: python -m pytest tests/security/test_container_credentials.py -q -rs
+      - name: Saída de rede pela allowlist (Docker)
+        env:
+          WORKSHOP_EGRESS_TEST: "1"
+        run: |
+          set -euo pipefail
+          docker compose up -d --build --wait
+          python -m pytest tests/security/test_egress.py -q -rs
+      - name: Parar os containers
+        if: always()
+        run: docker compose down --volumes --remove-orphans
       - name: Testes JavaScript
         run: node --test "tests/js/*.test.mjs"
 
@@ -163,7 +180,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob globstar
-          files=(labs/**/cloudformation/*.yaml tests/fixtures/labs/*/cloudformation/*.yaml)
+          files=(labs/**/cloudformation/*.yaml tests/fixtures/labs/*/cloudformation/*.yaml infra/**/*.yaml)
           if [ "${#files[@]}" -eq 0 ]; then
             echo "Nenhum template encontrado."
           else

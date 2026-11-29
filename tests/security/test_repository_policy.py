@@ -41,6 +41,7 @@ CAMINHOS_SENSIVEIS = [
     "/NOTICE",
     "/SECURITY.md",
     "/.kiro/",
+    "/AGENTS.md",
     "/docs/adr/",
 ]
 
@@ -255,7 +256,7 @@ def test_dependabot_ignora_major_e_minor_do_python():
 
 ADR_DIR = RAIZ / "docs" / "adr"
 ADRS = sorted(ADR_DIR.glob("[0-9][0-9][0-9][0-9]-*.md"))
-STEERING_DO_PROJETO = RAIZ / ".kiro" / "steering" / "projeto.md"
+STEERING_DO_PROJETO = RAIZ / "AGENTS.md"
 # Arquivos de contexto escritos pelo projeto. O aws-rules.md vem do AWS Agent
 # Toolkit, em inglês, e fica fora das regras de redação.
 CONTEXTO = [ADR_DIR / "README.md", *ADRS, STEERING_DO_PROJETO]
@@ -276,6 +277,13 @@ def _arquivos_versionados() -> list[str]:
 def test_existem_adrs_e_steering_do_projeto():
     assert ADRS, "nenhum ADR em docs/adr/"
     assert STEERING_DO_PROJETO.is_file()
+
+
+def test_instrucoes_de_ia_ficam_so_no_agents_md():
+    """Uma fonte única: o Kiro já carrega o AGENTS.md da raiz (ADR-0015)."""
+    versionados = _arquivos_versionados()
+    steering = [f for f in versionados if f.startswith(".kiro/steering/")]
+    assert steering == [".kiro/steering/aws-rules.md"], steering
 
 
 @pytest.mark.parametrize("arquivo", CONTEXTO, ids=lambda p: p.name)

@@ -46,6 +46,9 @@
 # Instrucoes para agentes de IA e plano do projeto: o steering orienta o agente
 # de quem abre o repositorio, entao toda mudanca passa pelo mantenedor
 /.kiro/ @CaeirOps
+/AGENTS.md @CaeirOps
+# Conta de desenvolvimento (SCP e role do agente)
+/infra/ @CaeirOps
 # Registros de decisao
 /docs/adr/ @CaeirOps
 # Licencas, avisos e politica de seguranca
