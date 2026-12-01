@@ -49,5 +49,5 @@ Clique em **Validar**.
 ```bash
 aws athena terminate-session --session-id "$SESSION"
 ```
-A resposta é `TERMINATING`. Depois de alguns segundos, `get-session-status` mostra `TERMINATED`.
+A resposta é um JSON com `"State": "TERMINATING"`. Depois de alguns segundos, `get-session-status` mostra `TERMINATED`.
 > [!WARNING] Uma sessão esquecida continua cobrando até o tempo ocioso. Confira com `aws athena list-sessions --work-group "$WG_SPARK" --query 'Sessions[].[SessionId,Status.State]' --output text`.
