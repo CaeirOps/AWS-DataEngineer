@@ -39,7 +39,7 @@ Este arquivo registra as decisões e a evidência desta frente para quem continu
 Cronologia resumida (detalhes e horários em `evidencia-diagnostico.md`):
 1. Stacks `diagnostico-jdbc` e `diagnostico-jdbc-b` falharam na criação do `CrawlerProprio` por falta de permissão de S3 (rodada 3) e foram excluídas. A stack `diagnostico-jdbc-c` criou, rodou as rodadas 0 a 3 e foi excluída.
 2. Resultado: driver padrão cataloga com `scram-sha-256` e com `md5`, rede provada, driver próprio funciona com permissões extras.
-3. Teste do step-13 pela trilha CLI: stack em cerca de 12 minutos, crawler em cerca de 5. O validador falhou antes e passou depois. Os dois erros provocados deram as mensagens que o passo documenta.
+3. Teste do step-13 pela trilha CLI: stack em cerca de 12 a 14 minutos (duas execuções), crawler em cerca de 5. O validador falhou antes e passou depois. Os dois erros provocados deram as mensagens que o passo documenta.
 
 Decisões:
 - Desfecho 1, ADR-0013 aceito, ADR-0012 substituído.
@@ -50,11 +50,11 @@ Não confirmado: a causa do defeito original (Aurora PostgreSQL Serverless v2, r
 
 O que mudou no repositório: ADR-0013, ADR-0012 e índice, README, remoção do template de diagnóstico, esta spec.
 
-Teste do step-13 e da exclusão: veja a seção "Teste do step-13 na conta" em `evidencia-diagnostico.md`. A exclusão levou cerca de 29 minutos e parou nas ENIs do Glue (4, uma por execução do crawler). O template agora tem uma função de limpeza que as apaga, ainda não exercitada na conta.
+Teste do step-13 e da exclusão: veja a seção "Teste do step-13 na conta" em `evidencia-diagnostico.md`. A exclusão levou cerca de 29 minutos e parou nas ENIs do Glue (4, uma por execução do crawler). A primeira versão da função de limpeza (espera de 2 minutos) não bastou na segunda execução, porque as ENIs ainda estavam em uso (veja a seção da segunda execução na evidência). A versão atual espera até cerca de 13 minutos e ainda não foi exercitada na conta.
 
 O que falta: a conferência de sobras depois da exclusão (o arquiteto registra o resultado), repetir a exclusão na conta com o template novo e a tarefa 7 (push, PR #28, checks e aprovação).
 
-**A PREENCHER PELO ARQUITETO: resultado da conferência de sobras e da exclusão com a limpeza das ENIs**
+**[A CONFIRMAR PELO ARQUITETO]: duração da exclusão com a limpeza de espera longa (expectativa de cerca de 20 a 25 minutos) e conferência de sobras na Region de teste**
 
 ## Estado das tarefas
 
