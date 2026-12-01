@@ -47,5 +47,6 @@ O que fica mais fácil, o que fica mais difícil e o que precisa ser acompanhado
 | [0009](0009-quiz-e-simulado-corrigidos-no-servidor.md) | Verificação de conhecimento e Simulado corrigidos no servidor | Aceito |
 | [0010](0010-conteudo-com-destaques-e-imagens-locais.md) | Destaques e imagens só locais no conteúdo | Aceito |
 | [0011](0011-padrao-de-modulo-com-pratica.md) | Padrão de módulo com prática: stack, limpeza, validadores e teste na conta | Aceito |
-| [0012](0012-pratica-jdbc-retirada-do-modulo-02.md) | Prática opcional de crawler JDBC retirada do Módulo 02 | Aceito |
+| [0012](0012-pratica-jdbc-retirada-do-modulo-02.md) | Prática opcional de crawler JDBC retirada do Módulo 02 | Substituído por ADR-0013 |
+| [0013](0013-pratica-jdbc-volta-ao-modulo-02.md) | Prática opcional de crawler JDBC volta ao Módulo 02, com stack separada e driver padrão | Aceito |
 | [0015](0015-guardrails-de-contribuicao-e-kiro-web.md) | Guardrails de contribuição em camadas e desenvolvimento no Kiro Web | Aceito |
