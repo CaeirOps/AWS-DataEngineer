@@ -48,4 +48,5 @@ O que fica mais fácil, o que fica mais difícil e o que precisa ser acompanhado
 | [0010](0010-conteudo-com-destaques-e-imagens-locais.md) | Destaques e imagens só locais no conteúdo | Aceito |
 | [0011](0011-padrao-de-modulo-com-pratica.md) | Padrão de módulo com prática: stack, limpeza, validadores e teste na conta | Aceito |
 | [0012](0012-pratica-jdbc-retirada-do-modulo-02.md) | Prática opcional de crawler JDBC retirada do Módulo 02 | Aceito |
+| [0014](0014-validacoes-automaticas-de-qualidade.md) | Validações automáticas de qualidade: lint de conteúdo e teste e2e | Aceito |
 | [0015](0015-guardrails-de-contribuicao-e-kiro-web.md) | Guardrails de contribuição em camadas e desenvolvimento no Kiro Web | Aceito |

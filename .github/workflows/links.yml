@@ -1,0 +1,26 @@
+name: Links externos
+# Conferência semanal dos links externos do conteúdo (ADR-0014). Não bloqueia PR:
+# não roda em pull_request e não entra nos checks obrigatórios. Sem credenciais.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: links-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  links:
+    name: links
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # actions/setup-python v7.1.0
+        with:
+          python-version: "3.15"
+      - name: Conferir links externos
+        run: python scripts/check_links.py

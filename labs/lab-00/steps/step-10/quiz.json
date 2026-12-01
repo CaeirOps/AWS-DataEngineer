@@ -55,17 +55,17 @@
         },
         {
           "id": "c",
-          "text": "Somar os itens adicionados ao carrinho por produto em janelas de 5 minutos",
-          "explanation": "Correta. A agregação por janela precisa guardar os totais acumulados entre eventos: é stateful."
+          "text": "Mascarar o e-mail do cliente antes de gravar o evento",
+          "explanation": "Incorreta. O mascaramento trata cada registro de forma independente: é stateless."
         },
         {
           "id": "d",
-          "text": "Mascarar o e-mail do cliente antes de gravar o evento",
-          "explanation": "Incorreta. O mascaramento trata cada registro de forma independente: é stateless."
+          "text": "Somar os itens adicionados ao carrinho por produto em janelas de 5 minutos",
+          "explanation": "Correta. A agregação por janela precisa guardar os totais acumulados entre eventos: é stateful."
         }
       ],
       "correct": [
-        "c"
+        "d"
       ]
     },
     {
@@ -79,33 +79,33 @@
       "options": [
         {
           "id": "a",
-          "text": "Manter os arquivos brutos originais, sem alteração, em uma camada raw no Amazon S3",
-          "explanation": "Correta. Com a fonte preservada, o job corrigido pode ler de novo os dados dos dias afetados."
-        },
-        {
-          "id": "b",
-          "text": "Gravar a saída por partição de data, substituindo a partição inteira a cada execução",
-          "explanation": "Correta. Sobrescrever a partição do dia torna o reprocessamento idempotente: rodar de novo não duplica os valores."
-        },
-        {
-          "id": "c",
           "text": "Acrescentar (append) o resultado de cada execução à tabela final, sem chave",
           "explanation": "Incorreta. Sem chave nem partição para substituir, reprocessar soma os mesmos dados de novo e duplica as vendas."
         },
         {
-          "id": "d",
+          "id": "b",
           "text": "Apagar os arquivos brutos logo depois do processamento para economizar armazenamento",
           "explanation": "Incorreta. Sem os dados de origem não há o que reprocessar."
         },
         {
-          "id": "e",
+          "id": "c",
           "text": "Aumentar a memória dos workers do job",
           "explanation": "Incorreta. Mais memória pode acelerar o job, mas não permite reprocessar sem duplicar."
+        },
+        {
+          "id": "d",
+          "text": "Manter os arquivos brutos originais, sem alteração, em uma camada raw no Amazon S3",
+          "explanation": "Correta. Com a fonte preservada, o job corrigido pode ler de novo os dados dos dias afetados."
+        },
+        {
+          "id": "e",
+          "text": "Gravar a saída por partição de data, substituindo a partição inteira a cada execução",
+          "explanation": "Correta. Sobrescrever a partição do dia torna o reprocessamento idempotente: rodar de novo não duplica os valores."
         }
       ],
       "correct": [
-        "a",
-        "b"
+        "d",
+        "e"
       ]
     },
     {
@@ -119,18 +119,18 @@
       "options": [
         {
           "id": "a",
-          "text": "Aumentar o período de retenção do stream para pelo menos 72 horas",
-          "explanation": "Correta. A retenção padrão é de 24 horas e pode ser aumentada até 365 dias. Com os registros retidos, o consumidor pode ler a partir de um horário anterior."
-        },
-        {
-          "id": "b",
           "text": "Aumentar o número de shards do stream",
           "explanation": "Incorreta. Mais shards aumentam a capacidade de leitura e gravação, mas não mudam por quanto tempo os registros ficam guardados."
         },
         {
-          "id": "c",
+          "id": "b",
           "text": "Ativar o enhanced fan-out para o novo consumidor",
           "explanation": "Incorreta. O enhanced fan-out dá vazão dedicada ao consumidor, mas não estende a retenção."
+        },
+        {
+          "id": "c",
+          "text": "Aumentar o período de retenção do stream para pelo menos 72 horas",
+          "explanation": "Correta. A retenção padrão é de 24 horas e pode ser aumentada até 365 dias. Com os registros retidos, o consumidor pode ler a partir de um horário anterior."
         },
         {
           "id": "d",
@@ -139,7 +139,7 @@
         }
       ],
       "correct": [
-        "a"
+        "c"
       ]
     },
     {
@@ -159,18 +159,18 @@
         },
         {
           "id": "b",
-          "text": "Particionar os dados pela coluna de data (dt)",
-          "explanation": "Correta. Com partições por data, o filtro faz o Athena ler só as pastas dos dias consultados (partition pruning)."
-        },
-        {
-          "id": "c",
           "text": "Converter os arquivos para JSON",
           "explanation": "Incorreta. JSON também é orientado a linha e costuma ocupar mais que o CSV, então a consulta continuaria lendo todas as colunas."
         },
         {
-          "id": "d",
+          "id": "c",
           "text": "Particionar os dados pela coluna id_pedido",
           "explanation": "Incorreta. Cada pedido viraria uma partição: milhões de pastas com arquivos minúsculos, e o filtro por data não seria aproveitado."
+        },
+        {
+          "id": "d",
+          "text": "Particionar os dados pela coluna de data (dt)",
+          "explanation": "Correta. Com partições por data, o filtro faz o Athena ler só as pastas dos dias consultados (partition pruning)."
         },
         {
           "id": "e",
@@ -180,7 +180,7 @@
       ],
       "correct": [
         "a",
-        "b"
+        "d"
       ]
     },
     {
@@ -233,13 +233,13 @@
         },
         {
           "id": "b",
-          "text": "A seleção das três colunas",
-          "explanation": "Incorreta. A seleção é feita dentro de cada partição, sem mover dados pela rede."
+          "text": "O agrupamento e a soma por id_loja",
+          "explanation": "Correta. Para somar por loja, todas as linhas de cada loja precisam ficar no mesmo executor, e isso redistribui os dados pela rede."
         },
         {
           "id": "c",
-          "text": "O agrupamento e a soma por id_loja",
-          "explanation": "Correta. Para somar por loja, todas as linhas de cada loja precisam ficar no mesmo executor, e isso redistribui os dados pela rede."
+          "text": "A seleção das três colunas",
+          "explanation": "Incorreta. A seleção é feita dentro de cada partição, sem mover dados pela rede."
         },
         {
           "id": "d",
@@ -248,7 +248,7 @@
         }
       ],
       "correct": [
-        "c"
+        "b"
       ]
     },
     {
@@ -262,18 +262,18 @@
       "options": [
         {
           "id": "a",
-          "text": "Um grafo acíclico dirigido (DAG)",
-          "explanation": "Correta. As tarefas são nós, as dependências são arestas com direção, e a ausência de ciclos garante que o pipeline termina."
-        },
-        {
-          "id": "b",
           "text": "Uma fila FIFO",
           "explanation": "Incorreta. A fila define só a ordem de chegada, sem expressar dependências entre várias tarefas."
         },
         {
-          "id": "c",
+          "id": "b",
           "text": "Uma árvore B-tree",
           "explanation": "Incorreta. A B-tree é usada em índices de bancos de dados para buscas, não para dependências entre tarefas."
+        },
+        {
+          "id": "c",
+          "text": "Um grafo acíclico dirigido (DAG)",
+          "explanation": "Correta. As tarefas são nós, as dependências são arestas com direção, e a ausência de ciclos garante que o pipeline termina."
         },
         {
           "id": "d",
@@ -282,7 +282,7 @@
         }
       ],
       "correct": [
-        "a"
+        "c"
       ]
     },
     {
@@ -296,13 +296,13 @@
       "options": [
         {
           "id": "a",
-          "text": "Uma consulta SQL CREATE TABLE AS SELECT (CTAS) no Athena",
-          "explanation": "Correta. O SQL resolve a agregação direto sobre os dados catalogados, sem servidores nem código adicional."
+          "text": "Um job PySpark em um cluster Amazon EMR on EC2 criado para isso",
+          "explanation": "Incorreta. Funciona, mas exige criar, configurar e desligar um cluster para uma agregação que o SQL resolve."
         },
         {
           "id": "b",
-          "text": "Um job PySpark em um cluster Amazon EMR on EC2 criado para isso",
-          "explanation": "Incorreta. Funciona, mas exige criar, configurar e desligar um cluster para uma agregação que o SQL resolve."
+          "text": "Uma consulta SQL CREATE TABLE AS SELECT (CTAS) no Athena",
+          "explanation": "Correta. O SQL resolve a agregação direto sobre os dados catalogados, sem servidores nem código adicional."
         },
         {
           "id": "c",
@@ -316,7 +316,7 @@
         }
       ],
       "correct": [
-        "a"
+        "b"
       ]
     },
     {
@@ -335,13 +335,13 @@
         },
         {
           "id": "b",
-          "text": "Escolher as subnets e os security groups da VPC por onde os clientes se conectam",
-          "explanation": "Correta. A configuração de rede do cluster é feita pelo cliente."
+          "text": "Aplicar os patches de segurança no sistema operacional dos brokers",
+          "explanation": "Incorreta. Em um serviço gerenciado, o sistema operacional e o software dos brokers são responsabilidade da AWS."
         },
         {
           "id": "c",
-          "text": "Aplicar os patches de segurança no sistema operacional dos brokers",
-          "explanation": "Incorreta. Em um serviço gerenciado, o sistema operacional e o software dos brokers são responsabilidade da AWS."
+          "text": "Escolher as subnets e os security groups da VPC por onde os clientes se conectam",
+          "explanation": "Correta. A configuração de rede do cluster é feita pelo cliente."
         },
         {
           "id": "d",
@@ -356,7 +356,7 @@
       ],
       "correct": [
         "a",
-        "b"
+        "c"
       ]
     }
   ]
