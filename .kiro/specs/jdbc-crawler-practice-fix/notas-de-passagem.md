@@ -50,16 +50,20 @@ Não confirmado: a causa do defeito original (Aurora PostgreSQL Serverless v2, r
 
 O que mudou no repositório: ADR-0013, ADR-0012 e índice, README, remoção do template de diagnóstico, esta spec.
 
-Teste do step-13 e da exclusão: veja a seção "Teste do step-13 na conta" em `evidencia-diagnostico.md`. A exclusão levou cerca de 29 minutos e parou nas ENIs do Glue (4, uma por execução do crawler). A primeira versão da função de limpeza (espera de 2 minutos) não bastou na segunda execução, porque as ENIs ainda estavam em uso (veja a seção da segunda execução na evidência). A versão atual espera até cerca de 13 minutos e ainda não foi exercitada na conta.
+Teste do step-13 e da exclusão: veja a seção "Teste do step-13 na conta" em `evidencia-diagnostico.md`. A exclusão levou cerca de 29 minutos e parou nas ENIs do Glue (4, uma por execução do crawler). A primeira versão da função de limpeza (espera de 2 minutos) não bastou na segunda execução, porque as ENIs ainda estavam em uso (veja a seção da segunda execução na evidência). A versão atual espera até cerca de 13 minutos e foi exercitada na terceira execução: a exclusão terminou sozinha em cerca de 22 a 23 minutos, sem ação manual (seção da terceira execução na evidência).
 
-O que falta: a conferência de sobras depois da exclusão (o arquiteto registra o resultado), repetir a exclusão na conta com o template novo e a tarefa 7 (push, PR #28, checks e aprovação).
+Conferência de sobras na `us-east-1` depois da terceira exclusão: zero sobras nos escopos listados na evidência (CloudFormation, RDS, Secrets Manager, rede, Glue, Lambda, S3, logs, IAM, SSM, CloudWatch). Só a `us-east-1` foi conferida (Rule da stack e autorização cobrem só ela). A API de tags ainda listava 14 itens atrasados, que retornaram `NotFound` na consulta direta.
 
-**[A CONFIRMAR PELO ARQUITETO]: duração da exclusão com a limpeza de espera longa (expectativa de cerca de 20 a 25 minutos) e conferência de sobras na Region de teste**
+Custo: estimativa de poucos dólares, abaixo do teto autorizado. O valor exato não foi medido (Cost Explorer não consultado).
+
+Fato fora desta frente: as stacks `workshop-lab-02` e `workshop-lab-03`, de outra sessão, foram excluídas às 19:16 e 19:18 pela mesma role. Não foram criadas nem excluídas por esta frente.
+
+O que falta: a tarefa 7 (push, PR #28, checks e aprovação).
 
 ## Estado das tarefas
 
-- Concluídas: 1, 2 (2.1 a 2.3), 3, 5 (5.1 a 5.7) e 6 (checkpoint local).
-- Pendentes: 4 (conferência de sobras, a cargo do arquiteto) e 7.
+- Concluídas: 1, 2 (2.1 a 2.3), 3, 4 (4.1 a 4.3), 5 (5.1 a 5.7) e 6 (checkpoint local).
+- Pendentes: 7.
 
 ## Tarefa 3 (testes de preservação)
 

@@ -81,8 +81,46 @@ Medições do arquiteto na conta, Region `us-east-1`, sem ID de conta nem ARN.
 - **Primeira execução, para comparação:** as ENIs ficaram `available` e a stack só terminou depois que foram apagadas à mão.
 - **Função de carga em VPC:** cerca de 19 minutos para liberar as ENIs na exclusão da primeira execução. O banco levou cerca de 1,5 minuto.
 - **Decisão:** a função de limpeza passou a esperar até cerca de 13 minutos, com consulta a cada 15 segundos, e apaga cada ENI da stack quando ela fica `available`. Testes unitários com boto3 e relógio simulados cobrem o laço.
-- **Não confirmado:** a duração total da exclusão e o resultado da versão com espera longa na conta. [A CONFIRMAR PELO ARQUITETO]: duração da exclusão (expectativa de cerca de 20 a 25 minutos), se a política `ec2:DeleteNetworkInterface` com `ec2:Subnet` funcionou numa chamada real e a conferência de sobras. Esta seção não declara zero sobras.
+- **Resultado:** ver a seção seguinte (terceira execução).
+
+## Terceira execução do step-13 (template com a função de limpeza de espera longa)
+
+Medições do arquiteto na conta, Region `us-east-1`, 1 de dezembro de 2026, sem ID de conta nem ARN.
+
+- **Criação:** stack criada às 22:00:59 e `CREATE_COMPLETE` antes das 22:12 (cerca de 11 a 12 minutos). Conexão e crawler criados pelos comandos do `cli.md`.
+- **Crawler:** terminou por volta das 22:17, `LastCrawl.Status` = `SUCCEEDED`. Validador do repositório com sessão real: `passed=True`.
+- **Exclusão:** `delete-stack` pedido às 22:17:50, com as 4 ENIs do Glue (`Description` = `Attached to Glue using role: <role do crawler>`) ainda `in-use`.
+- **CloudTrail (`DeleteNetworkInterface`):** às 22:22:33, 22:22:38 e 22:22:46, a sessão `GlueJobRunnerSession` da role do crawler tentou apagar 3 ENIs e recebeu `Client.InvalidParameterValue` (`Network interface ... is currently in use`). Às 22:22:59 (2 eventos) e 22:23:15, a role de limpeza da stack (função `workshop-lab-02-jdbc-limpeza`) apagou 3 ENIs com sucesso. Às 22:24 a quarta já não existia. A condição `ec2:Subnet` da política funcionou numa chamada real.
+- **Fim da exclusão:** `DescribeStacks` retornou "does not exist" às 22:40, cerca de 22 a 23 minutos depois do pedido, sem nenhuma ação manual. As streams do grupo `/aws-glue/crawlers` do crawler da stack foram removidas pela função de limpeza.
+- **Comparação:** nas duas execuções anteriores (versões sem espera longa), as 4 ENIs ficaram `available` e seguraram o security group e a subnet até serem apagadas à mão. Tempos de criação: 12 minutos (primeira), 13 a 14 (segunda) e 11 a 12 (terceira).
+
+### Conferência de sobras na us-east-1 (depois da terceira exclusão)
+
+Feita com o script `sweep.sh` do arquiteto (AWS CLI v2 com paginação automática, sem `--no-paginate`). Só a `us-east-1` foi conferida: a stack tem uma Rule que só permite essa Region, a autorização cobre só ela e não há replicação.
+
+Escopos conferidos e resultado:
+
+- CloudFormation: nenhuma stack fora de `DELETE_COMPLETE`.
+- RDS: instâncias, snapshots, backups automáticos, parameter groups e subnet groups: vazios.
+- Secrets Manager, incluindo agendados para exclusão: vazio.
+- VPCs, subnets, security groups e route tables não padrão: vazio.
+- VPC endpoints e ENIs: vazio.
+- Flow Logs e Reachability Analyzer (paths e analyses): vazio.
+- Glue: conexões, crawlers e jobs vazios; databases só `default`.
+- Lambda: vazio.
+- S3: nenhum bucket.
+- Grupos de log: só `/aws-glue/crawlers` (compartilhado), com 0 streams depois que o arquiteto apagou as 3 streams dos crawlers do diagnóstico.
+- IAM roles com `jdbc`, `diagnostico` ou `workshop` no nome: vazio.
+- Automações do SSM em andamento: nenhuma.
+- Alarmes do CloudWatch: nenhum.
+
+Observações:
+
+- A API de tags (`resourcegroupstaggingapi`) ainda listava 14 itens (`vpce-*` e `subnet-*`) com as tags `Project`, `Lab` e `Diagnostico`. Cada um foi consultado direto (`describe-vpc-endpoints` e `describe-subnets`) e retornou `NotFound`. O índice de tags está atrasado e esses recursos não existem.
+- O log group deixado pela automação `AWSSupport-TroubleshootGlueConnection` foi apagado pelo arquiteto às 21:18.
+
+Resultado: zero sobras na `us-east-1` nos escopos acima.
 
 ## Custo e limpeza
 
-Veja `notas-de-passagem.md` (seção da segunda tentativa) para o custo estimado e o resultado da conferência de sobras.
+A conferência de sobras está na seção da terceira execução, acima. Custo: estimativa de poucos dólares, abaixo do teto autorizado. O valor exato não foi medido (o Cost Explorer não foi consultado).

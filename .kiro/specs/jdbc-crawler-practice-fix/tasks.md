@@ -61,16 +61,19 @@
   - Feito em `tests/unit/test_preservation_lab02.py` (7 testes, 4 deles baseados em propriedades). Resultado no código atual: suíte completa com 728 passed e 11 skipped (os 11 exigem Docker), `node --test` com 78 passed. O teste de conteúdo dos passos compara com `origin/release/v0.3.0` (ou `PRESERVATION_BASE_REF`) e é pulado se a referência não existir, o que acontece no checkout raso do job de pytest do CI
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6_
 
-- [ ] 4. Limpeza obrigatória e conferência na us-east-1
-  - **Observação:** PENDENTE. Resultado da limpeza: ver o marcador em `notas-de-passagem.md`. Não afirmar zero sobras antes dele.
+- [x] 4. Limpeza obrigatória e conferência na us-east-1
+  - **Observação:** concluída na terceira execução do step-13 (1 de dezembro de 2026). Resultado em `evidencia-diagnostico.md` (seção da terceira execução) e `notas-de-passagem.md`.
   - **PORTÃO**: executar sempre que a tarefa 2.2 criar recurso, com sucesso ou com falha, e antes de qualquer decisão ou documentação. Executar também se o teto de custo for atingido ou o tempo máximo de vida expirar
-  - [ ] 4.1 Excluir a stack e esperar `DELETE_COMPLETE`
+  - [x] 4.1 Excluir a stack e esperar `DELETE_COMPLETE`
+    - **Observação:** `delete-stack` às 22:17:50 e exclusão concluída por volta das 22:40, sem ação manual. A função de limpeza apagou as ENIs do Glue.
     - Excluir a stack de diagnóstico. Se `DELETE_FAILED`, ler os eventos, tratar o recurso que travou (por exemplo ENI do Glue ou security group em uso) e repetir
     - _Requirements: 2.6_
-  - [ ] 4.2 Conferir que não sobrou nada na us-east-1
+  - [x] 4.2 Conferir que não sobrou nada na us-east-1
+    - **Observação:** conferência por escopo com `sweep.sh` (CLI v2 com paginação automática). Escopos e resultado na evidência. Uma conferência por tag deu 14 itens atrasados no índice de tags, todos `NotFound` na consulta direta.
     - Buscar por tag `Diagnostico=jdbc-crawler` e por nome, lendo todas as páginas de cada resultado: instância RDS, snapshots (inclusive automáticos), secret (inclusive agendado para exclusão), security group, VPC endpoint, conexão, crawler e database do Glue, ENIs, Flow Logs, regra de Reachability Analyzer, objetos de teste no S3 e funções Lambda temporárias
     - _Requirements: 2.6, 3.6_
-  - [ ] 4.3 Registrar o resultado da limpeza
+  - [x] 4.3 Registrar o resultado da limpeza
+    - **Observação:** `leftoverResources = 0` na `us-east-1`, a única Region conferida (Rule da stack e autorização). Número de páginas não registrado: a paginação foi automática. Custo exato não medido.
     - Listar a Region e os escopos conferidos, o número de páginas lidas e o resultado (`leftoverResources = 0`)
     - Se algum recurso restar, relatar o recurso, a Region e o custo por hora, e avisar o mantenedor antes de seguir. Nunca declarar zero sobras com resultado parcial
     - Se uma chamada falhar com credencial expirada ou `AccessDenied`, relatar o erro e o que ele bloqueia. Não substituir por outra checagem
@@ -134,8 +137,8 @@
     - **RESULTADO ESPERADO**: os testes PASSAM (confirma ausência de regressão)
     - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6_
 
-- [ ] 6. Checkpoint - Garantir que todos os testes passam
-  - **Observação:** PENDENTE: reexecutar a suíte, cfn-lint e cfn-guard (este não está instalado neste ambiente) depois da limpeza.
+- [x] 6. Checkpoint - Garantir que todos os testes passam
+  - **Observação:** rodado no fim da frente: pytest (785 passed, 11 skipped, os 11 exigem Docker), `node --test` (78 pass), cfn-lint nos dois templates (sem avisos) e gitleaks 8.21.2 local (sem achados). cfn-guard 3.1.2 local passou em `iam.guard` e `s3.guard` na rodada anterior, e o template não mudou depois disso. Cfn-guard e gitleaks do CI usam outras versões, então o resultado do CI continua a confirmar. Testes com Docker não foram rodados.
   - Garantir que a suíte local completa e os testes do `quiz.test.mjs` passam
   - Validar localmente cfn-lint e cfn-guard em qualquer template novo mantido no PR
   - Perguntar ao usuário se surgir dúvida
