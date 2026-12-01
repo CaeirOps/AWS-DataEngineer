@@ -48,8 +48,8 @@
 
 ## Limpeza
 
-1. No CloudFormation, selecione a stack `workshop-lab-02-jdbc` e clique em **Delete**. Antes de remover o database, a subnet e o security group, a stack apaga o crawler, a conexão e as tabelas que você criou. A função de limpeza também apaga as interfaces de rede que o Glue deixa na subnet, assim que elas ficam disponíveis (o Glue as solta de 5 a 8 minutos depois do fim da última execução do crawler), esperando até cerca de 13 minutos.
-2. Espere o status **DELETE_COMPLETE**. A exclusão tem duas esperas: as interfaces de rede da função de carga que roda na VPC (cerca de 19 minutos) e as do Glue. Na última execução de teste, a exclusão terminou sozinha em cerca de 22 a 23 minutos. Se ela passar de 40 minutos parada em `SubnetA` ou `GlueSecurityGroup`, veja **Erros comuns**.
+1. No CloudFormation, selecione a stack `workshop-lab-02-jdbc` e clique em **Delete**. Antes de remover o database, a subnet e o security group, a stack apaga o crawler, a conexão e as tabelas que você criou. A função de limpeza também apaga as interfaces de rede que o Glue deixa na subnet, assim que elas ficam disponíveis (o Glue as solta de 5 a 8 minutos depois do fim da última execução do crawler), esperando até cerca de 13 minutos. Ela foi validada em uma execução completa; se não conseguir apagar as interfaces, vale o guia de exclusão parada em **Erros comuns**.
+2. Espere o status **DELETE_COMPLETE**. A exclusão tem duas esperas, que correm em paralelo: as interfaces de rede da função de carga que roda na VPC (cerca de 19 minutos) e as do Glue. Na última execução de teste, a exclusão terminou sozinha em cerca de 22 a 23 minutos. Se ela passar de 40 minutos parada em `SubnetA` ou `GlueSecurityGroup`, veja **Erros comuns**.
 3. Confira que não sobrou nada:
    - **RDS > Databases:** nenhuma instância `workshop-lab-02-jdbc-pg`.
    - **VPC > Endpoints:** nenhum endpoint da VPC `workshop-lab-02-jdbc-vpc`.
