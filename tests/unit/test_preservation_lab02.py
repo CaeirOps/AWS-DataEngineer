@@ -205,10 +205,16 @@ def test_stack_has_no_jdbc_connection():
     assert "AWS::Glue::Connection" not in {r["Type"] for r in _stack_resources().values()}
 
 
-def test_diagnostic_template_is_not_part_of_module():
-    """O template de diagnóstico fica fora do módulo: o catálogo só lê `cloudformation/stack.yaml`."""
+def test_optional_practice_template_is_not_the_module_stack():
+    """A prática JDBC opcional (step-13) usa a stack separada `jdbc-opcional.yaml`.
+
+    O catálogo e o deploy do módulo só leem `cloudformation/stack.yaml`, e o template
+    de diagnóstico continua fora do módulo.
+    """
     lab = LabCatalog(default_labs_dir()).get_lab(LAB_ID)
     assert lab is not None
     assert {s.step_id for s in lab.steps} == {
-        f"step-{n:02d}" for n in (*range(1, 13), 14, 15, 16)
+        f"step-{n:02d}" for n in (*range(1, 17),)
     }
+    optional = [s.step_id for s in lab.steps if s.optional]
+    assert optional == ["step-13"]
