@@ -1,7 +1,7 @@
 {
   "lab_id": "lab-02",
   "title": "Módulo 02 - Catálogo de dados",
-  "description": "Construa o catálogo técnico da AnyCompany com o AWS Glue Data Catalog: descubra esquemas com crawlers, sincronize partições, agende a atualização, trate a mudança de esquema conheça as conexões JDBC e, se quiser, catalogue um banco PostgreSQL com um crawler JDBC (prática opcional).",
+  "description": "Construa o catálogo técnico da AnyCompany com o AWS Glue Data Catalog: descubra esquemas com crawlers, sincronize partições, agende a atualização, trate a mudança de esquema e conheça as conexões JDBC e, se quiser, catalogue um banco PostgreSQL com um crawler JDBC (prática opcional).",
   "difficulty": "intermediario",
   "estimated_duration_minutes": 120,
   "dea_domains": [
@@ -217,7 +217,7 @@
         "1.2.2"
       ],
       "optional": true,
-      "cost_note": "A prática cria um banco RDS for PostgreSQL, um endpoint de interface do Secrets Manager e um secret, cobrados por hora enquanto a stack existir. Tudo fica em uma stack separada, workshop-lab-02-jdbc: exclua a stack ao terminar e confira que não sobrou nada."
+      "cost_note": "A prática cria um banco RDS for PostgreSQL, um endpoint de interface do Secrets Manager e um secret, cobrados por hora enquanto a stack existir. Tudo fica em uma stack separada, workshop-lab-02-jdbc: exclua a stack ao terminar (a exclusão leva cerca de 25 a 30 minutos) e confira que não sobrou nada."
     },
     {
       "step_id": "step-14",
