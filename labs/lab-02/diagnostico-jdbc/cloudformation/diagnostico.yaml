@@ -35,9 +35,11 @@ Parameters:
   JdbcDriverJarKey:
     Type: String
     Default: ""
-    AllowedPattern: "^[A-Za-z0-9._/-]*$"
-    ConstraintDescription: Chave do JAR no bucket do diagnostico, sem espacos. Vazio desliga a rodada de driver proprio.
-    Description: Chave do JAR do driver no bucket da stack. Vazio nao cria a conexao nem o crawler de driver proprio.
+    AllowedPattern: "^(drivers/[A-Za-z0-9._-]+)?$"
+    ConstraintDescription: Chave do JAR no formato drivers/arquivo.jar, sem espacos. Vazio desliga a rodada de driver proprio.
+    Description: >-
+      Chave do JAR do driver no bucket da stack, dentro da pasta drivers/ (a role do crawler so grava a verificacao
+      do driver em drivers/_crawler/). Vazio nao cria a conexao nem o crawler de driver proprio.
   JdbcDriverClassName:
     Type: String
     Default: org.postgresql.Driver
@@ -146,6 +148,20 @@ Resources:
       SecurityGroupIds:
         - !Ref EndpointSecurityGroup
 
+  # O crawler com driver proprio chama o Glue de dentro da VPC (docs do Glue sobre drivers proprios).
+  GlueEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      VpcEndpointType: Interface
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.glue"
+      PrivateDnsEnabled: true
+      SubnetIds:
+        - !Ref SubnetA
+        - !Ref SubnetB
+      SecurityGroupIds:
+        - !Ref EndpointSecurityGroup
+
   # ------------------------------------------------------- Security groups
   # Egress padrao (todo o trafego): a VPC nao tem rota para a internet.
   GlueSecurityGroup:
@@ -212,7 +228,7 @@ Resources:
   EndpointSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Endpoint do Secrets Manager (443 so do Glue e da funcao de carga)
+      GroupDescription: Endpoints de interface (443 so do Glue e da funcao de carga)
       VpcId: !Ref Vpc
       SecurityGroupIngress:
         - IpProtocol: tcp
@@ -465,6 +481,43 @@ Resources:
                 Effect: Allow
                 Action: s3:GetObject
                 Resource: !Sub "${Bucket.Arn}/*"
+              # Achados da rodada 3: ao criar o crawler com driver proprio, o Glue verifica o acesso
+              # ao S3. Sem s3:ListBucket no bucket e s3:PutObject em <pasta do JAR>/_crawler/ a
+              # criacao falha com "Unable to verify S3 permissions".
+              - Sid: ListarBucketDoDriver
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:GetBucketLocation
+                Resource: !GetAtt Bucket.Arn
+              - Sid: VerificacaoDoDriverProprio
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource:
+                  - !Sub "${Bucket.Arn}/drivers/_crawler/*"
+                  - !Sub "${Bucket.Arn}/drivers/_glue_job_crawler/*"
+              # Com driver proprio o crawler roda como um job do Glue (docs: Adding a JDBC connection
+              # using your own JDBC drivers). Sem estas permissoes a rodada falha com
+              # "Crawler service is not granted iam permissions required".
+              - Sid: JobDoCrawlerComDriverProprio
+                Effect: Allow
+                Action:
+                  - glue:CreateJob
+                  - glue:DeleteJob
+                  - glue:GetJob
+                  - glue:GetJobRun
+                  - glue:StartJobRun
+                Resource: !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:job/*"
+              - Sid: PassarARoleAoGlue
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AWS::StackName}-CrawlerRole-*"
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: glue.amazonaws.com
               # Operacoes de rede do Glue para a ENI da conexao: nao aceitam escopo por recurso.
               - Sid: RedeDaConexao
                 Effect: Allow
