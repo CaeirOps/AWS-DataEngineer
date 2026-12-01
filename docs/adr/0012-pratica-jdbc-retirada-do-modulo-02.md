@@ -1,6 +1,8 @@
 # ADR-0012: Prática opcional de crawler JDBC retirada do Módulo 02
 
-- **Status:** Aceito
+> Substituído pelo [ADR-0013](0013-pratica-jdbc-volta-ao-modulo-02.md): a prática voltou ao Módulo 02.
+
+- **Status:** Substituído por ADR-0013
 - **Data:** 2026-11-22
 
 ## Contexto
