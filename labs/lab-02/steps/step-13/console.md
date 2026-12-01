@@ -8,7 +8,7 @@
 4. Em **Stack name**, digite exatamente `workshop-lab-02-jdbc`. Deixe o parâmetro `PostgresVersion` como está e clique em **Next**.
 5. Em **Tags**, adicione `Project` = `aws-data-engineer-workshop` e `Lab` = `lab-02`. Clique em **Next**.
 6. Marque **I acknowledge that AWS CloudFormation might create IAM resources**, clique em **Next** e em **Submit**.
-7. Espere o status **CREATE_COMPLETE**. A criação da stack leva cerca de 13 a 14 minutos, quase todo o tempo no banco.
+7. Espere o status **CREATE_COMPLETE**. A criação da stack leva cerca de 11 a 14 minutos, quase todo o tempo no banco.
 8. Abra a aba **Outputs** e deixe-a à mão. Você vai copiar `JdbcUrl`, `SecretArn`, `SubnetId`, `GlueSecurityGroupId`, `CrawlerRoleArn` e `GlueDatabaseName`.
 
 ### 2. Crie a conexão JDBC
@@ -49,7 +49,7 @@
 ## Limpeza
 
 1. No CloudFormation, selecione a stack `workshop-lab-02-jdbc` e clique em **Delete**. Antes de remover o database, a subnet e o security group, a stack apaga o crawler, a conexão e as tabelas que você criou. A função de limpeza também apaga as interfaces de rede que o Glue deixa na subnet, assim que elas ficam disponíveis (o Glue as solta de 5 a 8 minutos depois do fim da última execução do crawler), esperando até cerca de 13 minutos.
-2. Espere o status **DELETE_COMPLETE**. A exclusão tem duas esperas: as interfaces de rede da função de carga que roda na VPC (cerca de 19 minutos) e as do Glue. A expectativa é de cerca de 20 a 25 minutos no total. Se ela passar de 40 minutos parada em `SubnetA` ou `GlueSecurityGroup`, veja **Erros comuns**.
+2. Espere o status **DELETE_COMPLETE**. A exclusão tem duas esperas: as interfaces de rede da função de carga que roda na VPC (cerca de 19 minutos) e as do Glue. Na última execução de teste, a exclusão terminou sozinha em cerca de 22 a 23 minutos. Se ela passar de 40 minutos parada em `SubnetA` ou `GlueSecurityGroup`, veja **Erros comuns**.
 3. Confira que não sobrou nada:
    - **RDS > Databases:** nenhuma instância `workshop-lab-02-jdbc-pg`.
    - **VPC > Endpoints:** nenhum endpoint da VPC `workshop-lab-02-jdbc-vpc`.
