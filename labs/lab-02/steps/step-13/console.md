@@ -39,6 +39,8 @@
 6. Na página do crawler, clique em **Run crawler**. A execução leva cerca de 5 minutos. Espere o **State** voltar para **Ready** e confira o **Last run** com o status **Succeeded**.
 7. Em **Data Catalog > Databases**, abra `workshop-lab-02-jdbc-catalogo` e a tabela `anycompany_public_pedidos_ficticios`. Clique em **Validar**.
 
+> [!WARNING] O banco desta prática é de teste, com dados fictícios, e o crawler lê o banco com o usuário mestre do secret gerenciado pelo RDS, para manter a prática curta. Em produção, siga a recomendação do passo 12: um usuário somente leitura, com secret próprio.
+
 ## O que explorar nesta tela
 
 - Na tabela, veja o **Schema**: os tipos que o crawler leu do PostgreSQL e a `classification` `postgresql` em **Advanced properties**. Os dados continuam no banco: o catálogo guarda só o esquema.
@@ -46,8 +48,8 @@
 
 ## Limpeza
 
-1. No CloudFormation, selecione a stack `workshop-lab-02-jdbc` e clique em **Delete**. Antes de remover o database, a subnet e o security group, a stack apaga o crawler, a conexão e as tabelas que você criou.
-2. Espere o status **DELETE_COMPLETE**. A exclusão do banco leva alguns minutos.
+1. No CloudFormation, selecione a stack `workshop-lab-02-jdbc` e clique em **Delete**. Antes de remover o database, a subnet e o security group, a stack apaga o crawler, a conexão, as tabelas que você criou e as interfaces de rede que o Glue deixa na subnet.
+2. Espere o status **DELETE_COMPLETE**. A exclusão leva cerca de 25 a 30 minutos, quase todo o tempo na liberação das interfaces de rede da função de carga que roda na VPC. Se ela ficar parada em `SubnetA` ou `GlueSecurityGroup`, veja **Erros comuns**.
 3. Confira que não sobrou nada:
    - **RDS > Databases:** nenhuma instância `workshop-lab-02-jdbc-pg`.
    - **VPC > Endpoints:** nenhum endpoint da VPC `workshop-lab-02-jdbc-vpc`.
@@ -60,4 +62,5 @@ Em qualquer falha do crawler, abra a página dele, **Crawler runs**, e leia a me
 
 - **`At least one security group must open all ingress ports.To limit traffic, the source security group in your inbound rule can be restricted to the same security group`.** A conexão aponta para um security group sem a regra de entrada, para todas as portas TCP, com origem o próprio security group. O Glue exige essa regra. Por exemplo, isso acontece se você escolher o security group do banco. Na conexão, use só o security group da saída `GlueSecurityGroupId`, que já tem a regra, e rode o crawler de novo.
 - **`InvalidInputException: Unable to retrieve jdbc connection`.** O nome da conexão no crawler é diferente de `workshop-lab-02-jdbc-conexao`. A role do crawler segue o privilégio mínimo e só tem `glue:GetConnection` nessa conexão. Com outro nome, o acesso é negado e o Glue devolve esse erro genérico. Crie a conexão e o crawler com os nomes exatos do passo.
+- **A exclusão da stack fica parada em `SubnetA` ou `GlueSecurityGroup` (`DELETE_IN_PROGRESS`).** Sobraram interfaces de rede que o Glue criou na subnet, uma por execução do crawler. Em **EC2 > Network interfaces**, filtre por **Status** = `Available` e pela subnet da saída `SubnetId`. A **Description** delas é `Attached to Glue using role: <role do crawler>`. Confira que a role é a da saída `CrawlerRoleArn`, selecione só essas interfaces e use **Actions > Delete network interface**. A exclusão da stack segue sozinha em seguida.
 - **`VPC S3 endpoint validation failed`.** A subnet da conexão não tem um gateway endpoint do S3 nem uma rota por NAT gateway. O crawler falha antes de tentar o banco. Use a subnet da saída `SubnetId`, que está associada à tabela de rotas com o gateway endpoint.

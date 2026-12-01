@@ -1,5 +1,7 @@
 ## Passos na CLI
 
+> [!WARNING] O banco desta prática é de teste, com dados fictícios, e o crawler lê o banco com o usuário mestre do secret gerenciado pelo RDS, para manter a prática curta. Em produção, siga a recomendação do passo 12: um usuário somente leitura, com secret próprio.
+
 Defina as variáveis no terminal, na mesma Region do módulo. Rode os comandos a partir da raiz do repositório.
 
 ```bash
@@ -85,6 +87,7 @@ aws glue create-crawler \
 
 ```bash
 aws glue start-crawler --name "$CRAWLER"
+sleep 20    # dá tempo de o crawler sair de READY; sem isso o laço pode terminar antes de ele iniciar
 while [ "$(aws glue get-crawler --name "$CRAWLER" --query Crawler.State --output text)" != "READY" ]; do
   sleep 20
 done
@@ -105,7 +108,7 @@ Clique em **Validar**.
 
 ## Limpeza
 
-**1. Exclua a stack.** Antes de remover o database, a subnet e o security group, a stack apaga o crawler, a conexão e as tabelas que você criou:
+**1. Exclua a stack.** Antes de remover o database, a subnet e o security group, a stack apaga o crawler, a conexão, as tabelas que você criou e as interfaces de rede que o Glue deixa na subnet. A exclusão leva cerca de 25 a 30 minutos, quase todo o tempo na liberação das interfaces de rede da função de carga que roda na VPC:
 
 ```bash
 aws cloudformation delete-stack --stack-name "$STACK"
@@ -119,6 +122,8 @@ while true; do
   sleep 30
 done
 ```
+
+Se a exclusão ficar parada em `SubnetA` ou `GlueSecurityGroup` por muito mais que 30 minutos, veja o primeiro item de **Erros comuns**.
 
 **2. Confira que não sobrou nada.** Cada comando deve voltar vazio ou com o erro de item não encontrado:
 
@@ -140,4 +145,13 @@ Em qualquer falha, leia a mensagem inteira, sem cortar: `aws glue get-crawler --
 
 - **`At least one security group must open all ingress ports.To limit traffic, the source security group in your inbound rule can be restricted to the same security group`.** A conexão usa um security group sem a regra de entrada, para todas as portas TCP, com origem o próprio security group. Por exemplo, isso acontece com o security group do banco. Use só o `GlueSecurityGroupId`, que já tem a regra. Confira com `aws ec2 describe-security-groups --group-ids "$GLUE_SG" --query 'SecurityGroups[].IpPermissions'`, corrija a conexão com `aws glue update-connection` e rode o crawler de novo.
 - **`InvalidInputException: Unable to retrieve jdbc connection`**, ao criar ou rodar o crawler. O nome da conexão é diferente de `workshop-lab-02-jdbc-conexao`. A role do crawler segue o privilégio mínimo e só tem `glue:GetConnection` nessa conexão. Com outro nome, o acesso é negado e o Glue devolve esse erro genérico. Use os nomes exatos de `CONN` e `CRAWLER`.
+- **A exclusão da stack fica parada em `SubnetA` ou `GlueSecurityGroup` (`DELETE_IN_PROGRESS`).** Sobraram interfaces de rede que o Glue criou na subnet, uma por execução do crawler, com a descrição `Attached to Glue using role: <role do crawler>` e o status `available`. A stack tenta apagá-las, mas se não conseguiu, liste e confira que são da sua stack:
+
+  ```bash
+  aws ec2 describe-network-interfaces \
+    --filters Name=subnet-id,Values="$SUBNET_ID" Name=description,Values="Attached to Glue using role*" Name=status,Values=available \
+    --query 'NetworkInterfaces[].[NetworkInterfaceId,Description,Status]' --output text
+  ```
+
+  Só apague as que estão na subnet da saída `SubnetId` e citam a role da saída `CrawlerRoleArn`. Para cada uma, rode `aws ec2 delete-network-interface --network-interface-id <id>`. A exclusão da stack segue sozinha em seguida.
 - **`VPC S3 endpoint validation failed`.** A subnet da conexão não tem um gateway endpoint do S3 nem uma rota por NAT gateway, e o crawler falha antes de tentar o banco. Use a subnet da saída `SubnetId`.

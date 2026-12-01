@@ -20,6 +20,7 @@ PUBLIC_FILES = [
     *sorted(STEP_13.glob("*.md")),
     ROOT / "labs" / "lab-02" / "cloudformation" / "jdbc-opcional.yaml",
     ROOT / "labs" / "lab-02" / "steps" / "step-12" / "content.md",
+    ROOT / "labs" / "lab-02" / "metadata.json",
     *sorted((ROOT / "docs" / "adr").glob("0013-*.md")),
 ]
 MARKDOWN_FILES = [p for p in PUBLIC_FILES if p.suffix == ".md"]

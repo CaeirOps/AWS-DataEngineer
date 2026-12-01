@@ -16,7 +16,7 @@ Esta prática é **opcional**: ela não bloqueia a conclusão do módulo e usa u
 
 > [!WARNING] Os nomes da conexão e do crawler precisam ser exatamente `workshop-lab-02-jdbc-conexao` e `workshop-lab-02-jdbc-banco`. A role do crawler tem privilégio mínimo e só pode ler a conexão `workshop-lab-02-jdbc-conexao`. Com outro nome, o crawler não consegue ler a conexão e o validador não encontra os recursos.
 
-**Tempo esperado:** a criação da stack leva cerca de 12 minutos e a execução do crawler, cerca de 5 minutos.
+**Tempo esperado:** a criação da stack leva cerca de 12 minutos a execução do crawler, cerca de 5 minutos e a exclusão da stack, cerca de 25 a 30 minutos.
 
 ## O que a stack cria
 
@@ -33,5 +33,7 @@ O crawler usa o driver JDBC padrão do Glue. Você não precisa de driver própr
 **Critério de validação:** a conexão `workshop-lab-02-jdbc-conexao` usa a URL, o secret, a subnet e o security group da stack. O crawler `workshop-lab-02-jdbc-banco` terminou uma execução com sucesso, e a tabela `anycompany_public_pedidos_ficticios` existe no database `workshop-lab-02-jdbc-catalogo`, com as colunas `id_pedido`, `id_loja`, `valor` e `status` e a classificação `postgresql`.
 
 > [!COST] O banco RDS, o endpoint de interface do Secrets Manager e o secret são cobrados por hora enquanto a stack existir, e o crawler cobra no mínimo 10 minutos de DPU por execução. Faça a prática de uma vez e exclua a stack ao terminar, como mostra a seção de limpeza. Consulte os preços de [Amazon RDS for PostgreSQL](https://aws.amazon.com/rds/postgresql/pricing/), de [endpoints de interface da VPC (AWS PrivateLink)](https://aws.amazon.com/privatelink/pricing/) e do [AWS Secrets Manager](https://aws.amazon.com/secrets-manager/pricing/) antes de começar.
+
+> [!WARNING] O banco desta prática é de teste, com dados fictícios, e o crawler lê o banco com o usuário mestre do secret gerenciado pelo RDS, para manter a prática curta. Em produção, siga a recomendação do passo 12: um usuário somente leitura, com secret próprio.
 
 > [!WARNING] Use a mesma Region do restante do módulo no console e na CLI. A stack, o catálogo do Glue e a conexão são regionais.
