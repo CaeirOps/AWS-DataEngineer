@@ -16,7 +16,7 @@ Esta prática é **opcional**: ela não bloqueia a conclusão do módulo e usa u
 
 > [!WARNING] Os nomes da conexão e do crawler precisam ser exatamente `workshop-lab-02-jdbc-conexao` e `workshop-lab-02-jdbc-banco`. A role do crawler tem privilégio mínimo e só pode ler a conexão `workshop-lab-02-jdbc-conexao`. Com outro nome, o crawler não consegue ler a conexão e o validador não encontra os recursos.
 
-**Tempo esperado:** a criação da stack leva cerca de 12 minutos a execução do crawler, cerca de 5 minutos e a exclusão da stack, cerca de 25 a 30 minutos.
+**Tempo esperado:** a criação da stack leva cerca de 13 a 14 minutos, a execução do crawler, cerca de 5 minutos, e a exclusão da stack, cerca de 20 a 25 minutos.
 
 ## O que a stack cria
 
