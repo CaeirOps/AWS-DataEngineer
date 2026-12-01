@@ -36,6 +36,13 @@ Este arquivo registra as decisões e a evidência desta frente para quem continu
 
 ## Estado das tarefas
 
-- Concluídas: 1 e 2.1.
+- Concluídas: 1, 2.1 e 3.
 - Em andamento: 2.2, bloqueada até haver nova autorização do mantenedor.
-- Não iniciadas: todas as demais. A tarefa 3 (testes de preservação) não usa AWS e pode ser feita antes da autorização.
+- Não iniciadas: todas as demais. A tarefa 3 foi concluída sem AWS.
+
+## Tarefa 3 (testes de preservação)
+
+- Arquivo: `tests/unit/test_preservation_lab02.py`. Cobre progresso salvo e recuperado, correção do quiz do `step-14`, conteúdo idêntico ao da `release/v0.3.0` para `step-01` a `step-11`, `step-15` e `step-16`, e `stack.yaml` sem banco nem recurso cobrado por hora (nem `AWS::Glue::Connection`).
+- O teste de conteúdo falha ao alterar um passo preservado (conferido com uma mudança temporária, depois desfeita). Ele precisa da referência `origin/release/v0.3.0`: sem ela, é pulado. O job de pytest do CI faz checkout raso, então lá ele é pulado. Para exigi-lo no CI seria preciso `fetch-depth: 0` em `.github/workflows/ci.yml`, arquivo sensível que não foi alterado. Decisão do mantenedor.
+- Verificado localmente: pytest (728 passed, 11 skipped por falta de Docker), `node --test` (78 passed), cfn-lint 1.61.0 nos dois templates, DCO dos commits da branch. Não verificado neste ambiente: cfn-guard, gitleaks e os testes com Docker (não instalados ou indisponíveis).
+- Para recriar o ambiente: `python3 -m venv .venv`, depois `pip install -r requirements-dev.txt flask boto3 gunicorn cfn-lint` (o `requirements.txt` com hashes pede Python 3.15).
