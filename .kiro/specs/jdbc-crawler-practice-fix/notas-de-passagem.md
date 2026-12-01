@@ -12,7 +12,7 @@ Este arquivo registra as decisões e a evidência desta frente para quem continu
 6. As credenciais devem vir de um profile ou de credenciais temporárias válidas. Variáveis `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` e `AWS_SESSION_TOKEN` antigas no ambiente têm prioridade sobre o profile e causaram `InvalidClientTokenId`. Limpe-as com `unset` antes de usar o profile.
 7. Regras para a nova tentativa (aprendidas na primeira):
    - Esperar com chamadas curtas, de até 60 segundos, conferindo o relógio a cada uma. Loops de `sleep` longos estouram o timeout da ferramenta.
-   - Iniciar a exclusão da stack com 40 minutos de vida, não com 45. A exclusão leva cerca de 20 minutos porque as ENIs da função Lambda em VPC demoram a liberar.
+   - Iniciar a exclusão da stack com 40 minutos de vida, não com 45. A exclusão do template de diagnóstico levou cerca de 20 minutos por causa das ENIs da função Lambda em VPC. A do step-13 levou cerca de 29 minutos (cerca de 19 para a função de carga em VPC) e ainda ficou parada nas ENIs do Glue até alguém apagá-las (veja a seção do step-13 em `evidencia-diagnostico.md`).
    - Enviar o JAR do driver ao bucket logo no início, para a rodada 3 não depender de atualização no meio do tempo.
    - Rodar cada rodada logo depois do `CREATE_COMPLETE` (a criação leva cerca de 11 minutos).
 
@@ -20,7 +20,7 @@ Este arquivo registra as decisões e a evidência desta frente para quem continu
 
 - Stack `diagnostico-jdbc` criada às 23:17:29, na us-east-1. `Db` pronto às 23:24:20. Stack `CREATE_COMPLETE` às 23:28:35.
 - Saída `AuthMethod` da stack, vinda da função de carga: `scram-sha-256`. O servidor PostgreSQL 16.13 pediu SCRAM na reconexão feita de dentro da VPC. Isso mostra que a autenticação com scram-sha-256 funciona fora do Glue. Não diz nada sobre o crawler.
-- O agente perdeu cerca de 45 minutos sem checar a stack, por causa de esperas por `sleep` que estouraram o timeout da ferramenta. A exclusão foi iniciada às 00:13:04 e a stack sumiu às 00:34:46. Vida total de cerca de 77 minutos, contra o limite de 60. O custo real foi de poucos dólares, longe do teto.
+- O agente perdeu cerca de 45 minutos sem checar a stack, por causa de esperas por `sleep` que estouraram o timeout da ferramenta. A exclusão foi iniciada às 00:13:04 e a stack sumiu às 00:34:46. Vida total de cerca de 77 minutos, contra o limite de 60. O custo ficou abaixo do teto autorizado.
 - Nenhuma rodada (0 a 3) foi executada. Não há dado de crawler (`State`, `LastCrawl.ErrorMessage`), de rede (Reachability Analyzer, Flow Logs), de `md5` contra `scram-sha-256` no Glue nem de driver próprio. A causa da falha continua sem confirmação.
 - Checagem rápida depois da exclusão: sem instância RDS, sem snapshots, sem VPC com a tag e sem ENI de Lambda. A busca por tag listou 1 flow log e 2 VPC endpoints, mas `describe-vpc-endpoints` e `describe-flow-logs` não os encontram (provável atraso do índice de tags). Isso não é a conferência da tarefa 4.2, que ainda precisa ser feita lendo todas as páginas.
 - O JAR do driver PostgreSQL 42.7.4 foi baixado fora do repositório e conferido contra o SHA-1 do Maven Central. Ele não foi enviado ao bucket.
@@ -50,18 +50,21 @@ Não confirmado: a causa do defeito original (Aurora PostgreSQL Serverless v2, r
 
 O que mudou no repositório: ADR-0013, ADR-0012 e índice, README, remoção do template de diagnóstico, esta spec.
 
-O que falta: tarefa 4 (limpeza e conferência de sobras), tarefa 6 (checkpoint com cfn-guard, que não está instalado aqui), tarefa 7 (push, PR #28, checks e aprovação).
+Teste do step-13 e da exclusão: veja a seção "Teste do step-13 na conta" em `evidencia-diagnostico.md`. A exclusão levou cerca de 29 minutos e parou nas ENIs do Glue (4, uma por execução do crawler). O template agora tem uma função de limpeza que as apaga, ainda não exercitada na conta.
 
-**A PREENCHER PELO ARQUITETO: resultado da limpeza**
+O que falta: a conferência de sobras depois da exclusão (o arquiteto registra o resultado), repetir a exclusão na conta com o template novo e a tarefa 7 (push, PR #28, checks e aprovação).
+
+**A PREENCHER PELO ARQUITETO: resultado da conferência de sobras e da exclusão com a limpeza das ENIs**
 
 ## Estado das tarefas
 
-- Concluídas: 1, 2 (2.1 a 2.3), 3 e 5 (5.1 a 5.7), salvo o ponto de zero sobras, que depende da tarefa 4.
-- Pendentes: 4, 6 e 7.
+- Concluídas: 1, 2 (2.1 a 2.3), 3, 5 (5.1 a 5.7) e 6 (checkpoint local).
+- Pendentes: 4 (conferência de sobras, a cargo do arquiteto) e 7.
 
 ## Tarefa 3 (testes de preservação)
 
 - Arquivo: `tests/unit/test_preservation_lab02.py`. Cobre progresso salvo e recuperado, correção do quiz do `step-14`, conteúdo idêntico ao da `release/v0.3.0` para `step-01` a `step-11`, `step-15` e `step-16`, e `stack.yaml` sem banco nem recurso cobrado por hora (nem `AWS::Glue::Connection`).
 - O teste de conteúdo falha ao alterar um passo preservado (conferido com uma mudança temporária, depois desfeita). Ele precisa da referência `origin/release/v0.3.0`: sem ela, é pulado. O job de pytest do CI faz checkout raso, então lá ele é pulado. Para exigi-lo no CI seria preciso `fetch-depth: 0` em `.github/workflows/ci.yml`, arquivo sensível que não foi alterado. Decisão do mantenedor.
-- Verificado localmente: pytest (728 passed, 11 skipped por falta de Docker), `node --test` (78 passed), cfn-lint 1.61.0 nos dois templates, DCO dos commits da branch. Não verificado neste ambiente: cfn-guard, gitleaks e os testes com Docker (não instalados ou indisponíveis).
+- Verificado localmente: pytest (779 passed, 11 skipped por falta de Docker), `node --test` (78 passed), cfn-lint nos dois templates, DCO dos commits da branch. cfn-guard 3.1.2 local passou nas regras `iam.guard` e `s3.guard` (o CI usa outra versão). gitleaks 8.21.2 local, sem achados. Não verificado neste ambiente: os testes com Docker.
+- O teste de conteúdo dos passos depende de `origin/release/v0.3.0` e é pulado no CI raso. O ajuste `fetch-depth: 0` está pronto em outra branch/PR (`ci/fetch-depth-preservacao`). Quando a release for fechada, a referência deixa de refletir a base e o teste precisa de outra âncora.
 - Para recriar o ambiente: `python3 -m venv .venv`, depois `pip install -r requirements-dev.txt flask boto3 gunicorn cfn-lint` (o `requirements.txt` com hashes pede Python 3.15).
