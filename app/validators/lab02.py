@@ -7,6 +7,9 @@ Region da sessão:
     workshop-lab-02-dados-<conta>-<region>   (bucket)
     workshop-lab-02-anycompany               (database do Glue)
     workshop-lab-02-crawler-<region>         (role dos crawlers)
+
+A prática opcional do step-13 usa a stack separada `workshop-lab-02-jdbc`
+(`labs/lab-02/cloudformation/jdbc-opcional.yaml`), com nomes fixos.
 """
 
 from typing import Any, Optional
@@ -24,6 +27,14 @@ PREFIXO_RAW = "raw_"
 DATAS = ("2026-03-08", "2026-03-09", "2026-03-10")
 NOVA_PARTICAO = "2026-03-11"
 COLUNA_NOVA = "categoria"
+
+# Prática opcional de crawler JDBC (step-13).
+JDBC_STACK = f"{STACK}-jdbc"
+JDBC_DATABASE = f"{JDBC_STACK}-catalogo"
+JDBC_CONNECTION = f"{JDBC_STACK}-conexao"
+JDBC_CRAWLER = f"{JDBC_STACK}-banco"
+JDBC_TABLE = "anycompany_public_pedidos_ficticios"
+JDBC_COLUMNS = {"id_pedido", "id_loja", "valor", "status"}
 
 
 class Names:
@@ -278,11 +289,137 @@ def _validate_esquema(session: Any, ctx: dict) -> ValidationResult:
     return ValidationResult(passed=True, message=f"Tabela raw_fornecedores atualizada com a coluna {COLUNA_NOVA}.")
 
 
+# ----------------------------------------------------------------- step 13
+def _stack_outputs(session: Any) -> Optional[dict[str, str]]:
+    """Saídas da stack opcional, ou None quando a stack não existe."""
+    try:
+        stacks = session.client("cloudformation").describe_stacks(StackName=JDBC_STACK)["Stacks"]
+    except ClientError as exc:
+        if _code(exc) == "ValidationError":
+            return None
+        raise
+    return {o["OutputKey"]: o["OutputValue"] for o in stacks[0].get("Outputs", [])}
+
+
+def _get_connection(glue: Any, name: str) -> Optional[dict]:
+    try:
+        return glue.get_connection(Name=name, HidePassword=True)["Connection"]
+    except ClientError as exc:
+        if _code(exc) == "EntityNotFoundException":
+            return None
+        raise
+
+
+def _jdbc_connection_problem(connection: dict, outputs: dict[str, str]) -> Optional[ValidationResult]:
+    props = connection.get("ConnectionProperties") or {}
+    network = connection.get("PhysicalConnectionRequirements") or {}
+    if connection.get("ConnectionType") != "JDBC":
+        return _fail(
+            f"A conexão {JDBC_CONNECTION} é do tipo {connection.get('ConnectionType')!r}, e precisa ser JDBC."
+        )
+    if props.get("JDBC_CONNECTION_URL") != outputs.get("JdbcUrl"):
+        return _fail(
+            f"A URL JDBC da conexão é {props.get('JDBC_CONNECTION_URL')!r}, e deveria ser a da saída JdbcUrl da stack.",
+            "Copie o valor da saída JdbcUrl da stack workshop-lab-02-jdbc, sem espaços.",
+        )
+    if props.get("SECRET_ID") != outputs.get("SecretArn"):
+        return _fail(
+            "A conexão precisa usar o secret do banco, com o ARN da saída SecretArn da stack.",
+            "Escolha o tipo de credencial AWS Secrets Manager. Não digite usuário e senha na conexão.",
+        )
+    if network.get("SubnetId") != outputs.get("SubnetId"):
+        return _fail(
+            "A conexão precisa usar a subnet da saída SubnetId da stack.",
+            "É a subnet privada onde o banco e o gateway endpoint do S3 estão.",
+        )
+    if outputs.get("GlueSecurityGroupId") not in (network.get("SecurityGroupIdList") or []):
+        return _fail(
+            "A conexão precisa usar o security group da saída GlueSecurityGroupId da stack.",
+            "Esse security group tem a regra de entrada que referencia ele mesmo, exigida pelo Glue.",
+        )
+    return None
+
+
+def _jdbc_paths(crawler: dict) -> list[dict]:
+    return (crawler.get("Targets") or {}).get("JdbcTargets", [])
+
+
+@_safe_validate
+def _validate_crawler_jdbc(session: Any, ctx: dict) -> ValidationResult:
+    outputs = _stack_outputs(session)
+    if outputs is None:
+        return _fail(
+            f"A stack {JDBC_STACK} não existe na Region da sessão.",
+            "Crie a stack opcional com o template labs/lab-02/cloudformation/jdbc-opcional.yaml, "
+            "com o nome exato workshop-lab-02-jdbc, e espere CREATE_COMPLETE.",
+        )
+    glue = session.client("glue")
+    connection = _get_connection(glue, JDBC_CONNECTION)
+    if connection is None:
+        return _fail(
+            f"A conexão {JDBC_CONNECTION} não existe.",
+            f"Crie a conexão JDBC com o nome exato {JDBC_CONNECTION}, a URL e o secret das saídas da stack.",
+        )
+    problem = _jdbc_connection_problem(connection, outputs)
+    if problem is not None:
+        return problem
+    crawler = _get_crawler(glue, JDBC_CRAWLER)
+    if crawler is None:
+        return _fail(
+            f"O crawler {JDBC_CRAWLER} não existe.",
+            f"Crie o crawler com o nome exato {JDBC_CRAWLER}, com a conexão {JDBC_CONNECTION} como fonte JDBC.",
+        )
+    targets = _jdbc_paths(crawler)
+    if not any(t.get("ConnectionName") == JDBC_CONNECTION and t.get("Path", "").startswith("anycompany/") for t in targets):
+        return _fail(
+            f"O crawler precisa de uma fonte JDBC na conexão {JDBC_CONNECTION}, com o caminho anycompany/public/%.",
+            "O caminho segue o padrão banco/esquema/tabela, e % vale para todas as tabelas do esquema.",
+        )
+    if crawler.get("DatabaseName") != outputs.get("GlueDatabaseName"):
+        return _fail(
+            f"O crawler grava no database {crawler.get('DatabaseName')!r}, e não em {outputs.get('GlueDatabaseName')}."
+        )
+    role = crawler.get("Role", "")
+    if role.rsplit("/", 1)[-1] != outputs.get("CrawlerRoleArn", "").rsplit("/", 1)[-1]:
+        return _fail("Use a role da saída CrawlerRoleArn da stack, que já tem as permissões do crawler JDBC.")
+    if not _ran_successfully(crawler):
+        status = (crawler.get("LastCrawl") or {}).get("Status")
+        return _fail(
+            "O crawler existe, mas ainda não terminou uma execução com sucesso."
+            if status is None else f"A última execução do crawler terminou com status {status}.",
+            "Execute o crawler e espere o estado voltar para READY. Se falhar, veja a mensagem de erro da última "
+            "execução: falta da regra de autorreferência no security group ou do gateway endpoint do S3 são as causas "
+            "mais comuns.",
+        )
+    try:
+        table = glue.get_table(DatabaseName=JDBC_DATABASE, Name=JDBC_TABLE)["Table"]
+    except ClientError as exc:
+        if _code(exc) != "EntityNotFoundException":
+            raise
+        return _fail(
+            f"O crawler rodou, mas a tabela {JDBC_TABLE} não apareceu no database {JDBC_DATABASE}.",
+            "Confira o caminho da fonte JDBC (anycompany/public/%) e o database de destino do crawler.",
+        )
+    columns = set(_column_names(table))
+    if columns != JDBC_COLUMNS:
+        return _fail(
+            f"A tabela tem as colunas {sorted(columns)}, e esperava {sorted(JDBC_COLUMNS)}.",
+            "Confira se o crawler leu o banco anycompany e o esquema public.",
+        )
+    if (table.get("Parameters") or {}).get("classification") != "postgresql":
+        return _fail("A tabela não tem a classificação postgresql, então não veio de um crawler JDBC do PostgreSQL.")
+    return ValidationResult(
+        passed=True,
+        message=f"Tabela {JDBC_TABLE} catalogada pelo crawler JDBC, com as colunas do banco e a classificação postgresql.",
+    )
+
+
 STEP_VALIDATORS = {
     "step-04": _validate_crawler_pedidos,
     "step-06": _validate_crawler_fontes,
     "step-08": _validate_particao,
     "step-11": _validate_esquema,
+    "step-13": _validate_crawler_jdbc,
 }
 
 

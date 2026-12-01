@@ -39,6 +39,8 @@ Um crawler com alvo JDBC percorre o banco pela conexão, lê o esquema (tabelas,
 
 > [!WARNING] Um crawler JDBC lê o catálogo do banco (esquema), mas faz uma amostragem leve. Mesmo assim, rode-o fora do horário de pico e com um usuário somente leitura.
 
+> [!TIP] Quer ver isso funcionando? O step 13 é uma prática opcional que cria um banco PostgreSQL em uma subnet privada, a conexão JDBC e o crawler. Ela tem custo por hora: leia o aviso de custo do step antes de começar.
+
 ## Outras formas de conectar
 
 - **Conectores do AWS Glue** para fontes de terceiros (Snowflake, BigQuery, Salesforce e outras) e conectores do **Amazon AppFlow** para aplicações SaaS.

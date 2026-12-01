@@ -25,7 +25,7 @@ class FakeSession:
 
     def __init__(self):
         kw = dict(region_name=REGION, aws_access_key_id="x", aws_secret_access_key="x")
-        self.clients = {n: boto3.client(n, **kw) for n in ("sts", "glue", "s3")}
+        self.clients = {n: boto3.client(n, **kw) for n in ("sts", "glue", "s3", "cloudformation")}
         self.stubs = {n: Stubber(c) for n, c in self.clients.items()}
         for s in self.stubs.values():
             s.activate()
@@ -42,6 +42,12 @@ class FakeSession:
 
     def s3(self, method, response):
         self.stubs["s3"].add_response(method, response)
+
+    def cfn(self, method, response):
+        self.stubs["cloudformation"].add_response(method, response)
+
+    def cfn_error(self, method, code="ValidationError"):
+        self.stubs["cloudformation"].add_client_error(method, service_error_code=code, http_status_code=400)
 
 
 @pytest.fixture
@@ -309,3 +315,165 @@ def test_step_desconhecido(s):
 def test_validators_cobrem_os_tasks_do_metadata():
     meta = json.load(open("labs/lab-02/metadata.json", encoding="utf-8"))
     assert {st["step_id"] for st in meta["steps"] if st["type"] == "task"} == set(lab02.STEP_VALIDATORS)
+
+
+# ----------------------------------------------------------------- step 13 (prática JDBC opcional)
+JDBC_DB = "workshop-lab-02-jdbc-catalogo"
+JDBC_CONN = "workshop-lab-02-jdbc-conexao"
+JDBC_CRAWLER = "workshop-lab-02-jdbc-banco"
+JDBC_TABLE = "anycompany_public_pedidos_ficticios"
+SECRET = f"arn:aws:secretsmanager:{REGION}:{ACCOUNT}:secret:rds!db-exemplo-AbCdEf"
+JDBC_URL = "jdbc:postgresql://workshop-lab-02-jdbc-pg.exemplo.us-east-1.rds.amazonaws.com:5432/anycompany"
+SUBNET = "subnet-0abc1234"
+GLUE_SG = "sg-0abc1234"
+CRAWLER_ROLE_ARN = f"arn:aws:iam::{ACCOUNT}:role/workshop-lab-02-jdbc-CrawlerRole-EXEMPLO"
+
+
+def jdbc_stack(s):
+    outputs = {
+        "JdbcUrl": JDBC_URL, "SecretArn": SECRET, "SubnetId": SUBNET, "GlueSecurityGroupId": GLUE_SG,
+        "CrawlerRoleArn": CRAWLER_ROLE_ARN, "GlueDatabaseName": JDBC_DB,
+    }
+    s.cfn("describe_stacks", {"Stacks": [{
+        "StackName": "workshop-lab-02-jdbc", "CreationTime": NOW, "StackStatus": "CREATE_COMPLETE",
+        "Outputs": [{"OutputKey": k, "OutputValue": v} for k, v in outputs.items()],
+    }]})
+
+
+def jdbc_connection(**over):
+    conn = {
+        "Name": JDBC_CONN, "ConnectionType": "JDBC",
+        "ConnectionProperties": {"JDBC_CONNECTION_URL": JDBC_URL, "SECRET_ID": SECRET},
+        "PhysicalConnectionRequirements": {"SubnetId": SUBNET, "SecurityGroupIdList": [GLUE_SG]},
+    }
+    conn.update(over)
+    return {"Connection": conn}
+
+
+def jdbc_crawler(status="SUCCEEDED", **over):
+    data = {
+        "Name": JDBC_CRAWLER, "Role": CRAWLER_ROLE_ARN.rsplit("/", 1)[-1], "DatabaseName": JDBC_DB,
+        "Targets": {"JdbcTargets": [{"ConnectionName": JDBC_CONN, "Path": "anycompany/public/%"}]},
+        "State": "READY",
+    }
+    if status:
+        data["LastCrawl"] = {"Status": status}
+    data.update(over)
+    return {"Crawler": data}
+
+
+def jdbc_table(cols=("id_pedido", "id_loja", "valor", "status"), classification="postgresql"):
+    return {"Table": {
+        "Name": JDBC_TABLE, "DatabaseName": JDBC_DB, "Parameters": {"classification": classification},
+        "StorageDescriptor": {"Columns": [{"Name": c, "Type": "string"} for c in cols]},
+    }}
+
+
+def jdbc_ok(s, connection=None, crawler=None, table=None):
+    jdbc_stack(s)
+    s.glue("get_connection", connection or jdbc_connection())
+    s.glue("get_crawler", crawler or jdbc_crawler())
+    s.glue("get_table", table or jdbc_table())
+
+
+def test_step13_ok(s):
+    jdbc_ok(s)
+    result = run("step-13", s)
+    assert result.passed, result.message
+    assert "postgresql" in result.message
+
+
+def test_step13_stack_inexistente(s):
+    s.cfn_error("describe_stacks")
+    result = run("step-13", s)
+    assert not result.passed and "workshop-lab-02-jdbc" in result.message
+    assert "jdbc-opcional.yaml" in result.hint
+
+
+def test_step13_sem_conexao(s):
+    jdbc_stack(s)
+    s.glue_error("get_connection")
+    result = run("step-13", s)
+    assert not result.passed and JDBC_CONN in result.message
+
+
+@pytest.mark.parametrize("over,trecho", [
+    ({"ConnectionType": "NETWORK"}, "JDBC"),
+    ({"ConnectionProperties": {"JDBC_CONNECTION_URL": "jdbc:postgresql://outro:5432/x", "SECRET_ID": SECRET}}, "URL JDBC"),
+    ({"ConnectionProperties": {"JDBC_CONNECTION_URL": JDBC_URL, "USERNAME": "u"}}, "secret"),
+    ({"PhysicalConnectionRequirements": {"SubnetId": "subnet-outra", "SecurityGroupIdList": [GLUE_SG]}}, "subnet"),
+    ({"PhysicalConnectionRequirements": {"SubnetId": SUBNET, "SecurityGroupIdList": ["sg-outro"]}}, "security group"),
+])
+def test_step13_conexao_errada(s, over, trecho):
+    jdbc_stack(s)
+    s.glue("get_connection", jdbc_connection(**over))
+    result = run("step-13", s)
+    assert not result.passed and trecho in result.message
+
+
+def test_step13_sem_crawler(s):
+    jdbc_stack(s)
+    s.glue("get_connection", jdbc_connection())
+    s.glue_error("get_crawler")
+    result = run("step-13", s)
+    assert not result.passed and JDBC_CRAWLER in result.message
+
+
+def test_step13_crawler_sem_fonte_jdbc(s):
+    jdbc_stack(s)
+    s.glue("get_connection", jdbc_connection())
+    s.glue("get_crawler", jdbc_crawler(Targets={"S3Targets": [{"Path": "s3://x/y/"}]}))
+    result = run("step-13", s)
+    assert not result.passed and "fonte JDBC" in result.message
+
+
+def test_step13_crawler_em_outro_database(s):
+    jdbc_stack(s)
+    s.glue("get_connection", jdbc_connection())
+    s.glue("get_crawler", jdbc_crawler(DatabaseName="workshop-lab-02-anycompany"))
+    result = run("step-13", s)
+    assert not result.passed and "database" in result.message
+
+
+def test_step13_crawler_nunca_rodou(s):
+    jdbc_stack(s)
+    s.glue("get_connection", jdbc_connection())
+    s.glue("get_crawler", jdbc_crawler(status=None))
+    result = run("step-13", s)
+    assert not result.passed and "ainda não terminou" in result.message
+
+
+def test_step13_crawler_falhou(s):
+    jdbc_stack(s)
+    s.glue("get_connection", jdbc_connection())
+    s.glue("get_crawler", jdbc_crawler(status="FAILED"))
+    result = run("step-13", s)
+    assert not result.passed and "FAILED" in result.message
+    assert "autorreferência" in result.hint and "endpoint do S3" in result.hint
+
+
+def test_step13_tabela_ausente(s):
+    jdbc_stack(s)
+    s.glue("get_connection", jdbc_connection())
+    s.glue("get_crawler", jdbc_crawler())
+    s.glue_error("get_table")
+    result = run("step-13", s)
+    assert not result.passed and JDBC_TABLE in result.message
+
+
+def test_step13_colunas_inesperadas(s):
+    jdbc_ok(s, table=jdbc_table(cols=("id_pedido", "valor")))
+    result = run("step-13", s)
+    assert not result.passed and "colunas" in result.message
+
+
+def test_step13_classificacao_errada(s):
+    jdbc_ok(s, table=jdbc_table(classification="csv"))
+    result = run("step-13", s)
+    assert not result.passed and "postgresql" in result.message
+
+
+def test_step13_erro_de_acesso_vira_resultado(s):
+    s.cfn_error("describe_stacks", "AccessDenied")
+    result = run("step-13", s)
+    assert not result.passed and "AccessDenied" in result.message
