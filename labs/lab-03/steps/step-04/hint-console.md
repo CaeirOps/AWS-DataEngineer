@@ -1,0 +1,3 @@
+- Confira o **Workgroup** (canto superior direito) e o **Database** (painel esquerdo) antes de rodar cada consulta. Uma consulta em outro workgroup não conta para a validação.
+- `count(*)` igual a `0` depois de criar a tabela é o esperado: falta `MSCK REPAIR TABLE pedidos`.
+- Erro `TABLE_NOT_FOUND` ou `database does not exist`: o database escolhido está errado. Use `workshop_lab_03_anycompany`, com underscores.

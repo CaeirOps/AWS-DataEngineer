@@ -1,0 +1,4 @@
+- `sql: command not found`: rode de novo o bloco de variáveis e a função `sql` do step 04.
+- `HIVE_COLUMN_ORDER_MISMATCH`: no `SELECT` do CTAS, a coluna `dt` precisa ser a última.
+- `TABLE_ALREADY_EXISTS`: já há uma tabela `pedidos_parquet`. Rode `sql "DROP TABLE pedidos_parquet"` e refaça o CTAS.
+- A consulta com filtro leu quase o mesmo que a sem filtro: o filtro precisa ser em `dt`, e a tabela, `pedidos_parquet`.

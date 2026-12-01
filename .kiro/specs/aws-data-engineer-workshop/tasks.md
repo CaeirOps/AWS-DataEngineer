@@ -771,32 +771,49 @@ Princípio: "security first", seguindo as recomendações de segurança do GitHu
     - Apresentar o módulo pronto ao mantenedor e aguardar a aprovação antes do próximo módulo
     - _Requirements: 7.1, 7.3, 19.4_
 
-- [ ] 19. Módulo 03 - Athena e SQL analítico (D3)
-  - [ ] 19.1 Checkpoint de proposta do Módulo 03
+- [-] 19. Módulo 03 - Athena e SQL analítico (D3)
+  - [x] 19.1 Checkpoint de proposta do Módulo 03
     - Apresentar ao mantenedor: cenário da AnyCompany, roteiro de teoria e práticas, skills cobertas (conforme a Matriz de cobertura), serviços AWS, práticas opcionais e custo previsto
     - Aguardar a aprovação antes de escrever qualquer conteúdo
     - Depende do checkpoint de revisão do Módulo 02
+    - Nota (aprovação do mantenedor): a proposta foi aprovada sem cortes. Ficam a teoria de QuickSight e DataBrew, a prática do notebook Spark (opcional) e todos os steps do roteiro
+    - Nota (decisão): a branch de trabalho é `lab/03-athena`, criada a partir de `release/v0.3.0`. O teste na conta foi autorizado para este módulo, na Region `us-east-1`
     - _Requirements: 7.1, 7.6, 10.1, 10.3_
-  - [ ] 19.2 Criar `labs/lab-03/metadata.json` e `cloudformation/stack.yaml`
+  - [x] 19.2 Criar `labs/lab-03/metadata.json` e `cloudformation/stack.yaml`
     - Preencher `skills`, `services`, `dea_domains`, `dea_tasks`, `steps` (com `skills` por step e `optional`/`cost_note` nas práticas opcionais), `residual_resources` e `cost_notice` com os serviços cobrados e as páginas oficiais de preços
+    - Nota (decisões de projeto, validadas na conta): o workgroup `workshop-lab-03` impõe o local de resultados, a criptografia SSE-S3 e um limite de 10 MB por consulta (o mínimo permitido). Por isso o CTAS grava em `resultados/tables/<id>/` e recusa `external_location`, e a consulta que passa do limite é cancelada com `Bytes scanned limit was exceeded`
+    - Nota (decisões de projeto): o database se chama `workshop_lab_03_anycompany` (underscores, porque o SQL do Athena não aceita hífen). Os dados são 3 dias de 30.000 pedidos em CSV, com problemas de qualidade de propósito (valor vazio a cada 400 linhas e `id_pedido` repetido a cada 977) para o step 11. O workgroup Spark `workshop-lab-03-spark` usa uma role própria com leitura só no bucket e no database do módulo
+    - Nota (limpeza): a função de preparação encerra as sessões Spark, apaga notebooks, tabelas e views, o log group `/aws-athena/workshop-lab-03-spark` e esvazia o bucket. Os dois workgroups usam `RecursiveDeleteOption` para apagar o histórico de consultas
     - _Requirements: 4.3, 4.4, 6.1, 19.3, 20.2_
-  - [ ] 19.3 Escrever o conteúdo teórico em `labs/lab-03/steps/`
+  - [x] 19.3 Escrever o conteúdo teórico em `labs/lab-03/steps/`
     - Objetivos com as skills do exame, seções de conceito com exemplos e comparações, Destaques "Na prova", "Custo", "Boas práticas" e "Atenção", diagramas em `assets/` e resumo com links para a documentação oficial
     - _Requirements: 4.5, 4.6, 4.7, 4.8_
-  - [ ] 19.4 Escrever as práticas (steps `task`) do Módulo 03
+  - [x] 19.4 Escrever as práticas (steps `task`) do Módulo 03
     - `scenario.md`, `console.md`, `cli.md`, `hint-console.md` e `hint-cli.md` seguindo 11.7 e 11.8; práticas de serviço caro como `optional: true` com aviso de custo reforçado
+    - Nota (decisão): a prática do notebook Spark (step 13) tem trilha Console e trilha CLI (`start-session`, `start-calculation-execution`), então não usa `unavailable_paths`. É opcional, com `cost_note`
+    - Nota (pendente): os blocos dos `cli.md` ainda não foram executados literalmente, um step por vez, com falha antes e acerto depois do validador. Os mesmos comandos SQL e Spark foram rodados na conta com uma função auxiliar equivalente. A trilha Console não foi testada (pendência geral do ADR-0011)
     - _Requirements: 4.1, 11.1, 11.7, 11.8, 19.1, 19.5_
-  - [ ] 19.5 Escrever a Verificação de conhecimento do Módulo 03
+  - [x] 19.5 Escrever a Verificação de conhecimento do Módulo 03
     - `quiz.json` com questões de escolha única e múltipla no estilo do exame, explicação por alternativa, `domain` e `skills` por questão
     - _Requirements: 17.1, 18.2_
-  - [ ] 19.6 Criar `app/validators/lab03.py`
+  - [x] 19.6 Criar `app/validators/lab03.py`
     - `STEP_VALIDATORS` e `validate_step` para os steps `task`, com `@_safe_validate`
+    - Nota: os validadores leem o histórico de consultas do workgroup (`ListQueryExecutions` e `BatchGetQueryExecution`), o catálogo e as sessões Spark. Foram testados só com boto3 simulado; ainda não rodaram contra a conta
     - _Requirements: 5.1, 5.2, 5.3, 5.6_
-  - [ ]* 19.7 Escrever testes de unidade do validador do Módulo 03
+  - [x]* 19.7 Escrever testes de unidade do validador do Módulo 03
     - Sucesso e falha de cada step com boto3 mockado, incluindo exceções AWS
     - _Requirements: 5.1, 5.2, 5.3_
-  - [ ] 19.8 Checkpoint de revisão do Módulo 03
+  - [-] 19.8 Checkpoint de revisão do Módulo 03
     - Apresentar o módulo pronto ao mantenedor e aguardar a aprovação antes do próximo módulo
+    - Estado em 2026-11-28 (passagem para o Kiro Web): conteúdo, stack, validadores e quiz prontos na branch `lab/03-athena` (PR em rascunho). A suíte local passa (754 testes, 11 pulados) e o `cfn-lint` e o `cfn-guard` passaram na stack
+    - Falta, nesta ordem: (1) renovar a sessão SSO com o mantenedor e conferir se a stack de teste `workshop-lab-03` ainda existe; (2) testar o teardown com uma sessão Spark ativa e um notebook criado fora da stack, e conferir que nada sobrou (sessões, log group `/aws-athena/workshop-lab-03-spark`, tabelas, views, bucket e workgroups); (3) com um deploy limpo, executar os blocos de cada `cli.md`, rodando o validador antes (deve falhar) e depois (deve passar); (4) pedir a autorização do mantenedor para cada etapa que cria recursos; (5) tirar o PR do rascunho e aguardar a aprovação, sem merge
+    - Nota (ADR): as decisões do módulo estão no ADR-0016 (o 0013 está reservado ao bugfix da issue #20 e o 0014, à issue #24)
+    - Status da 19.8 em 2026-12-01 (teste na conta, `us-east-1`, autorizado pelo mantenedor): os passos (1) a (4) foram feitos e o passo (5) segue pendente (tirar o PR do rascunho e aguardar a aprovação, sem merge)
+    - Resultado do teardown: com uma sessão Spark `IDLE`, um notebook criado fora da stack, as tabelas `pedidos` e `pedidos_parquet` e uma view, a exclusão da stack terminou em `DELETE_COMPLETE`. Depois, o bucket, os dois workgroups, o log group `/aws-athena/workshop-lab-03-spark`, o database, a função e a role não existiam mais, e o Athena recusa listar sessões e notebooks do workgroup apagado. Limite: a lista de sessões, tabelas e do notebook não foi lida imediatamente antes da exclusão, só criada na mesma sessão de trabalho, então o encerramento individual de cada item não foi observado, só o resultado final
+    - Resultado dos `cli.md` (steps 04, 06, 08, 10 e 13), executados literalmente, bloco a bloco, num deploy limpo: o validador falhou antes e passou depois em todos. O erro de propósito do step 06 (`external_location`) deu a mensagem descrita. Também se reproduziram os erros citados nos `hint-cli.md`: `Column repeated in partitioning columns`, `AlreadyExistsException`, `Bytes scanned limit was exceeded`, `HIVE_COLUMN_ORDER_MISMATCH`, `TABLE_ALREADY_EXISTS`, `storage.location.template` com `dt=/`, `TABLE_NOT_FOUND`, `View already exists` e o `InvalidRequestException` ao iniciar sessão no workgroup de SQL
+    - Correção feita no teste: o `terminate-session` devolve um JSON com `"State": "TERMINATING"`, e o step 13 dizia só `TERMINATING`
+    - Continua sem teste: a trilha Console de todos os steps (pendência geral do ADR-0011) e a verificação dos validadores com a conta de um participante sem permissões completas
+    - Estado final da conta: nenhum recurso do módulo restou em `us-east-1` (stacks, buckets, workgroups, log groups, databases, funções e roles conferidos, com todas as páginas). Outras Regions não foram usadas
     - _Requirements: 7.1, 7.3, 19.4_
 
 - [ ] 20. Módulo 04 - ETL com Glue e PySpark (D1, D3)

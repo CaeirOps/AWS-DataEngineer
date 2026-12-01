@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 250" width="760" height="250" role="img" aria-labelledby="t d">
+  <title id="t">Média móvel de dois dias por loja</title>
+  <desc id="d">Três linhas da loja 04, uma por dia. Em cada dia, a janela cobre a linha atual e a anterior, e a média móvel é a média dessas duas receitas. No primeiro dia, a janela tem só a linha atual.</desc>
+  <style>
+    .h{font:bold 14px sans-serif;fill:#16191F}
+    .t{font:13px sans-serif;fill:#16191F}
+    .n{font:12px sans-serif;fill:#5F6B7A}
+    .m{font:12px monospace;fill:#16191F}
+  </style>
+  <text x="10" y="22" class="h">avg(receita) OVER (PARTITION BY id_loja ORDER BY dt ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)</text>
+  <text x="30" y="64" class="n">dt</text>
+  <text x="170" y="64" class="n">receita</text>
+  <text x="330" y="64" class="n">janela</text>
+  <text x="560" y="64" class="n">media_movel</text>
+  <rect x="20" y="76" width="720" height="34" fill="#FFFFFF" stroke="#232F3E"/>
+  <text x="30" y="98" class="m">2026-03-08</text>
+  <text x="170" y="98" class="m">100</text>
+  <rect x="320" y="82" width="160" height="22" rx="4" fill="#EAF9F0" stroke="#2ECC71" stroke-width="2"/>
+  <text x="330" y="98" class="m">100</text>
+  <text x="560" y="98" class="m">100</text>
+  <rect x="20" y="116" width="720" height="34" fill="#FFFFFF" stroke="#232F3E"/>
+  <text x="30" y="138" class="m">2026-03-09</text>
+  <text x="170" y="138" class="m">120</text>
+  <rect x="320" y="120" width="160" height="26" rx="4" fill="#EAF9F0" stroke="#2ECC71" stroke-width="2"/>
+  <text x="330" y="138" class="m">100, 120</text>
+  <text x="560" y="138" class="m">110</text>
+  <rect x="20" y="156" width="720" height="34" fill="#FFFFFF" stroke="#232F3E"/>
+  <text x="30" y="178" class="m">2026-03-10</text>
+  <text x="170" y="178" class="m">140</text>
+  <rect x="320" y="160" width="160" height="26" rx="4" fill="#EAF9F0" stroke="#2ECC71" stroke-width="2"/>
+  <text x="330" y="178" class="m">120, 140</text>
+  <text x="560" y="178" class="m">130</text>
+  <text x="10" y="216" class="n">A janela anda com a linha atual dentro da loja (PARTITION BY) na ordem de dt (ORDER BY). Valores ilustrativos.</text>
+  <text x="10" y="236" class="n">No primeiro dia não há linha anterior, e a média é a própria receita.</text>
+</svg>

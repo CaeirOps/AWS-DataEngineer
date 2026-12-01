@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 260" width="760" height="260" role="img" aria-labelledby="t d">
+  <title id="t">Athena consulta o S3 usando o Glue Data Catalog</title>
+  <desc id="d">O analista envia SQL a um workgroup do Athena. O Athena consulta o Glue Data Catalog para obter esquema e partições, lê os arquivos no Amazon S3 e grava o resultado no local de resultados, também no S3.</desc>
+  <style>
+    .h{font:bold 14px sans-serif;fill:#16191F}
+    .t{font:13px sans-serif;fill:#16191F}
+    .n{font:12px sans-serif;fill:#5F6B7A}
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5F6B7A"/>
+    </marker>
+  </defs>
+  <rect x="10" y="90" width="130" height="70" rx="8" fill="#FFFFFF" stroke="#232F3E" stroke-width="2"/>
+  <text x="75" y="120" text-anchor="middle" class="h">Analista</text>
+  <text x="75" y="140" text-anchor="middle" class="n">SQL ou API</text>
+  <rect x="200" y="70" width="170" height="110" rx="8" fill="#FFFFFF" stroke="#232F3E" stroke-width="2"/>
+  <text x="285" y="98" text-anchor="middle" class="h">Amazon Athena</text>
+  <text x="285" y="120" text-anchor="middle" class="t">Workgroup</text>
+  <text x="285" y="140" text-anchor="middle" class="n">limite por consulta</text>
+  <text x="285" y="158" text-anchor="middle" class="n">local de resultados</text>
+  <rect x="440" y="10" width="170" height="70" rx="8" fill="#FFFFFF" stroke="#232F3E" stroke-width="2"/>
+  <text x="525" y="38" text-anchor="middle" class="h">Glue Data Catalog</text>
+  <text x="525" y="58" text-anchor="middle" class="n">tabelas, esquema, partições</text>
+  <rect x="440" y="170" width="170" height="70" rx="8" fill="#FFFFFF" stroke="#232F3E" stroke-width="2"/>
+  <text x="525" y="198" text-anchor="middle" class="h">Amazon S3</text>
+  <text x="525" y="218" text-anchor="middle" class="n">dados e resultados</text>
+  <line x1="140" y1="125" x2="198" y2="125" stroke="#5F6B7A" stroke-width="2" marker-end="url(#a)"/>
+  <text x="170" y="116" text-anchor="middle" class="n">1</text>
+  <line x1="370" y1="100" x2="438" y2="55" stroke="#5F6B7A" stroke-width="2" marker-end="url(#a)"/>
+  <text x="396" y="68" text-anchor="middle" class="n">2</text>
+  <line x1="370" y1="150" x2="438" y2="195" stroke="#5F6B7A" stroke-width="2" marker-end="url(#a)"/>
+  <text x="396" y="190" text-anchor="middle" class="n">3</text>
+  <path d="M525,242 C525,256 285,256 285,184" fill="none" stroke="#5F6B7A" stroke-width="2" marker-end="url(#a)"/>
+  <text x="400" y="253" text-anchor="middle" class="n">4 resultado gravado no S3</text>
+  <text x="640" y="104" class="n">1 envia o SQL</text>
+  <text x="640" y="124" class="n">2 consulta o catálogo</text>
+  <text x="640" y="144" class="n">3 lê os arquivos</text>
+  <text x="640" y="164" class="n">4 grava o resultado</text>
+</svg>
