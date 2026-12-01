@@ -628,7 +628,7 @@ Resources:
 
   # ------------------------------------------------ Funcao de limpeza do Glue
   # Fora da VPC, para alcancar a API do Glue. No delete apaga o que a pessoa criou
-  # (crawler, conexao e tabelas) antes de a stack remover o database, a subnet e o security group.
+  # (crawler, conexao, tabelas e interfaces de rede do Glue) antes de a stack remover o database, a subnet e o security group.
   CleanupLogGroup:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Delete
@@ -685,6 +685,24 @@ Resources:
                   - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog"
                   - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:database/${GlueDatabase}"
                   - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:table/${GlueDatabase}/*"
+              - Sid: ListarInterfacesDeRede
+                Effect: Allow
+                Action: ec2:DescribeNetworkInterfaces
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              - Sid: ApagarInterfacesDoGlueNasSubnets
+                Effect: Allow
+                Action: ec2:DeleteNetworkInterface
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*"
+                Condition:
+                  ArnEquals:
+                    ec2:Subnet:
+                      - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:subnet/${SubnetA}"
+                      - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:subnet/${SubnetB}"
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
               - Sid: Logs
                 Effect: Allow
                 Action:
@@ -709,7 +727,7 @@ Resources:
     Type: AWS::Lambda::Function
     Properties:
       FunctionName: workshop-lab-02-jdbc-limpeza
-      Description: No delete, apaga o crawler, a conexao e as tabelas criados na pratica JDBC
+      Description: No delete, apaga o crawler, a conexao, as tabelas e as interfaces de rede do Glue da pratica JDBC
       Runtime: python3.13
       Architectures:
         - arm64
@@ -726,6 +744,7 @@ Resources:
 
           glue = boto3.client("glue")
           logs = boto3.client("logs")
+          ec2 = boto3.client("ec2")
 
           def paginar(chamada, chave, **args):
               token = None
@@ -756,6 +775,24 @@ Resources:
               except glue.exceptions.EntityNotFoundException:
                   pass
 
+          def apagar_enis_do_glue(props):
+              # O Glue deixa uma ENI por execucao do crawler na subnet e nao a apaga: so as desta role saem.
+              role, fim = props["CrawlerRoleArn"].split("/")[-1], time.time() + 120
+              while True:
+                  enis = [e for e in paginar(ec2.describe_network_interfaces, "NetworkInterfaces", Filters=[
+                      {"Name": "subnet-id", "Values": props["SubnetIds"]},
+                      {"Name": "description", "Values": ["Attached to Glue using role*"]}]) if role in e["Description"]]
+                  if not enis or time.time() > fim:
+                      break
+                  for e in enis:
+                      if e["Status"] == "available":
+                          try:
+                              ec2.delete_network_interface(NetworkInterfaceId=e["NetworkInterfaceId"])
+                          except Exception as exc:
+                              print(f"ENI {e['NetworkInterfaceId']}: {exc}")
+                  time.sleep(10)
+              print("ENIs restantes:", [e["NetworkInterfaceId"] for e in enis])
+
           def limpar(props):
               apagar_crawler(props["Crawler"])
               try:
@@ -776,6 +813,11 @@ Resources:
                   streams = []
               for stream in streams:
                   logs.delete_log_stream(logGroupName="/aws-glue/crawlers", logStreamName=stream["logStreamName"])
+              # Falha aqui so e registrada: nao pode travar a exclusao da stack.
+              try:
+                  apagar_enis_do_glue(props)
+              except Exception as exc:
+                  print(f"erro ao apagar ENIs do Glue: {type(exc).__name__}: {exc}")
 
           def responder(event, context, status, motivo):
               corpo = json.dumps({
@@ -807,16 +849,17 @@ Resources:
     DependsOn:
       - CleanupLogGroup
       - GlueSelfIngress
-      - SubnetA
-      - SubnetB
       - Db
-      - CrawlerRole
     Properties:
       ServiceToken: !GetAtt CleanupFunction.Arn
       ServiceTimeout: 900
       Crawler: workshop-lab-02-jdbc-banco
       Connection: workshop-lab-02-jdbc-conexao
       Database: !Ref GlueDatabase
+      CrawlerRoleArn: !GetAtt CrawlerRole.Arn
+      SubnetIds:
+        - !Ref SubnetA
+        - !Ref SubnetB
 
 Outputs:
   JdbcUrl:
