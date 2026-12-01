@@ -44,7 +44,7 @@
   - **NÃO corrigir o teste nem o código quando falhar**
   - _Requirements: 1.1, 1.2, 1.3, 2.3_
 
-- [ ] 3. Escrever os testes de preservação (ANTES da correção)
+- [x] 3. Escrever os testes de preservação (ANTES da correção)
   - **Property 2: Preservation** - Módulo 02 e política do repositório inalterados
   - **IMPORTANTE**: seguir a metodologia de observação primeiro. Estas tarefas não criam recurso AWS e podem rodar sem a autorização da tarefa 1
   - Observar no código atual, para entradas em que `isBugCondition` é falsa: a suíte atual passa, `step-01` a `step-11`, `step-15` e `step-16` têm o conteúdo da `release/v0.3.0`, `labs/lab-02/cloudformation/stack.yaml` não tem banco nem recurso cobrado por hora, e o quiz do `step-14` é corrigido no servidor
@@ -56,6 +56,7 @@
   - Rodar no código ANTES da correção: `.venv/bin/python -m pytest tests -q`, incluindo `test_lab_catalog.py`, `test_module_metadata.py`, `test_exam_coverage.py`, `test_lab_assets.py`, `test_quiz.py` e `tests/security/test_repository_policy.py`, além de `quiz.test.mjs`
   - **RESULTADO ESPERADO**: os testes PASSAM (confirma a linha de base a preservar)
   - Marcar como concluída quando os testes estiverem escritos, executados e passando
+  - Feito em `tests/unit/test_preservation_lab02.py` (7 testes, 4 deles baseados em propriedades). Resultado no código atual: suíte completa com 728 passed e 11 skipped (os 11 exigem Docker), `node --test` com 78 passed. O teste de conteúdo dos passos compara com `origin/release/v0.3.0` (ou `PRESERVATION_BASE_REF`) e é pulado se a referência não existir, o que acontece no checkout raso do job de pytest do CI
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6_
 
 - [ ] 4. Limpeza obrigatória e conferência na us-east-1
