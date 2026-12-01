@@ -23,13 +23,13 @@ Nota para quem retomar esta frente sem o histórico da conversa. Complementa o `
 | Os quizzes são reordenados movendo cada alternativa inteira (texto e explicação), com `correct` atualizado e a nota de cada questão intacta. O limite é 40% por posição. | ADR-0014, decisões 1 e 7; `requirements.md`, Requirement 6; testes em `tests/unit/test_lint_content.py` |
 | Cada explicação do quiz começa com "Correta." ou "Incorreta." (regra `QUIZ-EXPLICACAO`). Questão `single` tem uma correta e `multiple` tem duas ou mais. | ADR-0014, decisão 1; `CONTRIBUTING.md`, "Como escrever um módulo"; `requirements.md`, Requirement 5 |
 | A interrupção por Ctrl+C é coberta por teste de unidade obrigatório (task 5.19). A conferência com Ctrl+C real é opcional (task 8.4). | `requirements.md`, Requirements 7.9 e 7.10; `tasks.md` |
-| Antes de cada execução na AWS, o aviso de custo (sem USD) é apresentado e o trabalho para até a confirmação do mantenedor. Região `us-east-1`, um módulo por vez, com Teardown e conferência de Sobras. | `requirements.md`, Requirement 9; tasks 8.1 e 9.1 |
+| Antes de cada execução na AWS, o e2e lista os serviços e recursos que serão criados e o trabalho para até a confirmação do mantenedor, sem exibir custo do desenvolvimento. Região `us-east-1`, um módulo por vez, com Teardown e conferência de Sobras. | `requirements.md`, Requirement 9; tasks 8.1 e 9.1 |
 | As tasks desta frente ficam no `tasks.md` desta pasta. O `tasks.md` do spec principal só tem uma linha apontando para cá. | `requirements.md`, Requirement 13 |
 | O PR vai para `release/v0.3.0`, faz rebase sobre ela só na task 11.1 (sem apagar linhas da frente do Módulo 03 no `tasks.md`) e não recebe merge sem a aprovação do mantenedor. | `requirements.md`, Requirement 12; tasks 11.1 a 11.4 |
 
 ## Pendências que dependem do mantenedor
 
-- Autorizar a execução do e2e no Módulo 02 (task 9.1) depois de novo aviso de custo. O Módulo 01 já foi executado e conferido.
+- Autorizar a execução do e2e no Módulo 02 (task 9.1) depois de nova lista de recursos e nova confirmação. O Módulo 01 já foi executado e conferido.
 - Decidir se abre uma issue de acompanhamento sobre outro indício de viés dos quizzes: a alternativa correta é a mais longa em 17 das 24 questões `single`. O lint não mede isso hoje.
 - Decidir se a conferência manual de Ctrl+C (task 8.4) será feita.
 

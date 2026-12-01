@@ -103,12 +103,12 @@ O e2e percorre as práticas de **um** módulo por execução (01 ou 02) na sua c
 Como a execução se comporta:
 
 1. **Pré-condições.** O script confere, antes de criar qualquer coisa, a porta 5052, o Docker e as credenciais do profile em `AWS_PROFILE`. Chaves de longa duração são recusadas. Use AWS IAM Identity Center (SSO) ou `aws login`. O script imprime só a conta, a Region e o profile, nunca credenciais. Ele precisa do `boto3`, que já está no ambiente virtual do repositório.
-2. **Aviso de custo e confirmação.** O script mostra os serviços cobrados e os links oficiais de preços do módulo, sem valores em USD, e só continua se você digitar `sim`. Qualquer outra resposta encerra a execução sem criar recurso.
+2. **Lista de recursos e confirmação.** O script mostra a Region, os serviços, a stack e os recursos que vai criar, sem custo nem links de preços, e só continua se você digitar `sim`. Qualquer outra resposta encerra a execução sem criar recurso.
 3. **Plataforma isolada.** O e2e sobe a plataforma na porta 5052, em um projeto Compose próprio (`workshop-e2e`), para não interferir nos containers que você já usa.
 4. **Recursos já existentes.** Se a conta já tiver os nomes fixos que o módulo cria (por exemplo, o Access Point `analytics`), o script recusa a execução e informa como removê-los. Ele só apaga o que criou.
 5. **Teardown e conferência de Sobras.** Ao terminar, com sucesso, falha ou Ctrl+C, o script remove a infraestrutura pela API da plataforma, confere na conta se algo sobrou e derruba os containers. Cada Sobra é listada com tipo, identificador e o comando de remoção manual. Sem Sobras, o script imprime "Nenhuma Sobra encontrada.".
 
-O código de saída é 0 quando todos os steps passam e não há Sobras. Os demais valores indicam o motivo: 1 (step ou deploy falhou), 2 (argumento inválido), 3 (pré-condição não atendida), 4 (Sobras), 5 (custo não confirmado) e 130 (Ctrl+C).
+O código de saída é 0 quando todos os steps passam e não há Sobras. Os demais valores indicam o motivo: 1 (step ou deploy falhou), 2 (argumento inválido), 3 (pré-condição não atendida), 4 (Sobras), 5 (criação não confirmada) e 130 (Ctrl+C).
 
 Quando o `scenario.md` de uma prática mudar, a solução de referência dela no `scripts/e2e_modulo.py` precisa mudar junto.
 

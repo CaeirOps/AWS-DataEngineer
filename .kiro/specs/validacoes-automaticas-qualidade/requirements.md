@@ -6,7 +6,7 @@ Este documento cobre os itens 1 e 2 da issue #24 da Plataforma de workshop DEA-C
 
 O Lint de conteúdo é um script que lê os arquivos de conteúdo dos Módulos 00, 01 e 02. Ele é chamado por testes pytest que rodam dentro do job `tests` do CI, que já é um check obrigatório. Assim, o lint bloqueia o merge desde o primeiro dia, sem criar job novo nem alterar os checks obrigatórios do GitHub. A mesma entrega corrige o viés nas respostas corretas do quiz desses módulos e passa a verificá-lo. A conferência de links externos fica em um workflow semanal separado, que não bloqueia PR.
 
-O Teste e2e é um script em `scripts/`, executado manualmente por quem mantém o repositório. Ele percorre as práticas dos Módulos 01 e 02, um módulo de cada vez, contra a conta AWS do executor. Em cada prática, o script valida pela trilha CLI antes da ação (esperando falha) e depois da ação (esperando acerto). Cada execução termina com teardown e conferência de sobras, e começa com um Aviso de custo sem valores em USD (ADR-0008).
+O Teste e2e é um script em `scripts/`, executado manualmente por quem mantém o repositório. Ele percorre as práticas dos Módulos 01 e 02, um módulo de cada vez, contra a conta AWS do executor. Em cada prática, o script valida pela trilha CLI antes da ação (esperando falha) e depois da ação (esperando acerto). Cada execução termina com teardown e conferência de sobras, e começa com a lista dos serviços e recursos que serão criados, seguida de confirmação explícita. O custo do desenvolvimento não é exibido ao mantenedor (ADR-0014). O Aviso de custo do produto, mostrado ao usuário final, não muda (ADR-0008).
 
 Fora do escopo: o teste de interface com Playwright (issue #21), os demais itens da issue #24, os Módulos 03 em diante, a execução do Teste e2e no CI e o step 15 opcional do Módulo 01 (replicação entre Regions).
 
@@ -40,7 +40,7 @@ Os pontos abaixo ficaram em aberto na fase de esclarecimento. Cada um vale como 
 - **Prática**: step `task` de um Módulo que cria ou altera recursos na conta AWS e tem validador na Plataforma.
 - **Prática_Opcional_Excluída**: o step 15 do Módulo 01, que trata da replicação entre Regions.
 - **Executor**: pessoa que roda o Teste_E2E manualmente na própria máquina.
-- **Aviso_de_Custo**: texto com os serviços cobrados e os links oficiais de preços, sem valores em USD (ADR-0008).
+- **Lista_de_Recursos**: texto do e2e com a Region, os serviços, a stack e os recursos fora da stack que a execução cria. Não mostra custo nem links de preços. O Aviso de custo do produto (serviços e links oficiais de preços, sem valores em USD, ADR-0008) é outro texto e não muda.
 - **Teardown**: remoção de todos os recursos criados pelo Teste_E2E em um Módulo.
 - **Sobras**: recursos criados pelo Teste_E2E que continuam existindo na conta após o Teardown.
 - **Python_Principal**: o interpretador Python do ambiente virtual do repositório principal (`.venv/bin/python`).
@@ -157,17 +157,17 @@ Os pontos abaixo ficaram em aberto na fase de esclarecimento. Cada um vale como 
 5. WHERE a Prática define um erro de propósito, THE Teste_E2E SHALL executar o erro, confirmar que a validação reprova e confirmar que a validação aprova após a correção.
 6. THE documentação do Teste_E2E SHALL citar como fontes desta exigência o ADR-0011 ("cada prática pela trilha CLI com falha antes e acerto depois") e o item 2 da issue #24.
 
-### Requirement 9: Aviso de custo antes do teste e2e
+### Requirement 9: Lista de recursos e confirmação antes do teste e2e
 
-**User Story:** Como executor, quero ser avisado do custo antes de qualquer recurso ser criado, para que eu decida se rodo o teste.
+**User Story:** Como executor, quero saber quais serviços e recursos serão criados antes de qualquer criação, para que eu decida se rodo o teste.
 
 #### Acceptance Criteria
 
-1. WHEN o Executor roda o Teste_E2E com um Módulo válido, THE Teste_E2E SHALL exibir o Aviso_de_Custo do Módulo antes de criar qualquer recurso na conta AWS.
-2. THE Aviso_de_Custo exibido pelo Teste_E2E SHALL conter os serviços cobrados e os links `https://aws.amazon.com/` das páginas de preços, sem nenhum valor em USD.
-3. WHEN o Aviso_de_Custo é exibido, THE Teste_E2E SHALL pedir confirmação explícita do Executor antes de prosseguir.
+1. WHEN o Executor roda o Teste_E2E com um Módulo válido, THE Teste_E2E SHALL exibir a Lista_de_Recursos do Módulo antes de criar qualquer recurso na conta AWS.
+2. THE Lista_de_Recursos exibida pelo Teste_E2E SHALL conter a Region, os serviços, a stack e os recursos criados fora da stack, sem valores em USD, sem estimativa de custo e sem links de preços.
+3. WHEN a Lista_de_Recursos é exibida, THE Teste_E2E SHALL pedir confirmação explícita do Executor antes de prosseguir.
 4. IF o Executor não confirmar, THEN THE Teste_E2E SHALL encerrar com código de saída diferente de zero sem criar recurso algum.
-5. THE Teste_E2E SHALL obter o conteúdo do Aviso_de_Custo da mesma fonte usada pela Plataforma, sem duplicar o texto no script.
+5. THE Teste_E2E SHALL obter os nomes dos serviços da mesma fonte usada pela Plataforma (`cost_notice` carregado por `LabCatalog`), sem duplicar a lista no script.
 
 ### Requirement 10: Teardown e conferência de sobras
 

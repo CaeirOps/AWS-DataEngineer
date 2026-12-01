@@ -21,10 +21,10 @@ pratica pula a validacao antes da acao.
 
 Este arquivo reune, por enquanto, as funcoes puras e os modelos de dados
 (`Resource`, `Ledger`, `StepResult`, `Leftover`, `Deps`, `parse_module`,
-`format_cost_notice`, `compose_env`, `resolve_exit_code` e `format_leftovers`)
+`format_resource_plan`, `compose_env`, `resolve_exit_code` e `format_leftovers`)
 e os clientes `PlatformApi` (API local da Plataforma) e `AwsAccount` (boto3), alem dos
 solvers das praticas (trilha CLI, em boto3): `Solver`, `SolverContext` e `build_solvers`,
-e o fluxo `run_e2e` e `main` (pre-condicoes, Aviso de custo, Plataforma isolada e deploy)
+e o fluxo `run_e2e` e `main` (pre-condicoes, lista de recursos e confirmacao, Plataforma isolada e deploy)
 e o laco `run_steps` (validacao antes da acao, erro de proposito, acao e validacao depois),
 alem do Teardown, da conferencia de Sobras, do relatorio e dos codigos de saida.
 
@@ -200,17 +200,34 @@ def cost_notice_for(lab_id: str, labs_dir: Optional[str] = None) -> Dict[str, An
     return dict(lab.cost_notice or {})
 
 
-def format_cost_notice(cost_notice: Optional[Mapping[str, Any]]) -> str:
-    """Monta o Aviso de custo a partir do `cost_notice` do catalogo, sem valores em USD."""
-    lines = ["Aviso de custo: esta execucao cria recursos reais na sua conta AWS."]
+def format_resource_plan(
+    lab_id: str,
+    region: str,
+    cost_notice: Optional[Mapping[str, Any]],
+) -> str:
+    """Lista o que o e2e vai criar na conta do executor, sem custo nem links de precos.
+
+    Os servicos vem do `cost_notice` do catalogo (so os nomes). O aviso de custo do
+    produto, mostrado ao usuario final, nao muda (ADR-0008).
+    """
+    lines = ["Esta execucao cria recursos reais na conta AWS do profile ativo."]
+    lines.append("Region: %s" % sanitize(region))
     services = (cost_notice or {}).get("services") or []
-    for item in services:
-        name = sanitize(item.get("name", ""))
-        url = sanitize(item.get("pricing_url", ""))
-        lines.append("- %s: %s" % (name, url))
-    lines.append(
-        "Os valores dependem da Region e do uso; consulte as paginas oficiais de precos."
-    )
+    names = [sanitize(item.get("name", "")) for item in services]
+    if names:
+        lines.append("Servicos: %s" % ", ".join(names))
+    lines.append("Stack do CloudFormation: %s" % sanitize("workshop-%s" % lab_id))
+    outside = FIXED_NAMES.get(lab_id, [])
+    if outside:
+        lines.append("Recursos criados pelas praticas, fora da stack:")
+        for res in outside:
+            lines.append("- %s: %s" % (sanitize(res.kind), sanitize(res.ident)))
+    if lab_id == "lab-02":
+        lines.append(
+            "Residuo conhecido: o grupo de logs %s, que o Glue cria e o Teardown nao remove."
+            % GLUE_CRAWLER_LOG_GROUP
+        )
+    lines.append("Ao terminar, o script faz o Teardown e confere se sobrou algo.")
     return "\n".join(lines)
 
 
@@ -1264,7 +1281,7 @@ def build_solvers(lab_id: str) -> Dict[str, Solver]:
 
 
 # ---------------------------------------------------------------------------
-# Orquestracao: pre-condicoes, Aviso de custo, Plataforma isolada e deploy
+# Orquestracao: pre-condicoes, lista de recursos e confirmacao, Plataforma isolada e deploy
 # ---------------------------------------------------------------------------
 
 SEM_DOCKER_FLAG = "--sem-docker"
@@ -1359,11 +1376,11 @@ def check_preconditions(ctx: E2EContext) -> int:
     return 0
 
 
-def confirm_cost(ctx: E2EContext) -> bool:
-    """Mostra o Aviso de custo e so aceita a resposta `sim`. EOF e resposta vazia recusam."""
-    ctx.say(format_cost_notice(cost_notice_for(ctx.lab_id)))
+def confirm_creation(ctx: E2EContext) -> bool:
+    """Lista os recursos que serao criados e so aceita a resposta `sim`. EOF e vazio recusam."""
+    ctx.say(format_resource_plan(ctx.lab_id, ctx.region, cost_notice_for(ctx.lab_id)))
     try:
-        answer = (ctx.deps.ask or input)('Digite "sim" para continuar: ')
+        answer = (ctx.deps.ask or input)('Digite "sim" para criar esses recursos: ')
     except EOFError:
         answer = ""
     return str(answer).strip().lower() == CONFIRM_ANSWER
@@ -1768,8 +1785,8 @@ def _run_e2e(lab_id: str, deps: Deps) -> int:
     code = check_preconditions(ctx)
     if code:
         return code
-    if not confirm_cost(ctx):
-        ctx.say("Execucao cancelada: o Aviso de custo nao foi confirmado. Nada foi criado.")
+    if not confirm_creation(ctx):
+        ctx.say("Execucao cancelada: a criacao dos recursos nao foi confirmada. Nada foi criado.")
         return EXIT_NOT_CONFIRMED
 
     results: List[StepResult] = []

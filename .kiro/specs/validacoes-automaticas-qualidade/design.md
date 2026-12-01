@@ -6,7 +6,7 @@ Esta entrega acrescenta validações automáticas à Plataforma de workshop DEA-
 
 1. **Lint de conteúdo** (`scripts/lint_content.py`): módulo Python, só com a biblioteca padrão, que lê o conteúdo dos Módulos 00, 01 e 02 e aplica as regras de P1. Os testes pytest em `tests/unit/` importam esse módulo e falham quando há Violação. Como o job `tests` do CI já executa `tests/unit` e é check obrigatório, o lint bloqueia o merge sem criar job novo e sem alterar a lista de checks obrigatórios do GitHub.
 2. **Conferência semanal de links externos** (`scripts/check_links.py` e `.github/workflows/links.yml`): workflow separado, agendado, não bloqueante, sem credenciais.
-3. **Teste e2e** (`scripts/e2e_modulo.py`): script manual que percorre as práticas de um único Módulo (01 ou 02) na conta AWS do executor. Mostra o Aviso de custo, pede confirmação, valida cada prática antes e depois da ação pela API da Plataforma, faz o Teardown e confere se sobrou algo.
+3. **Teste e2e** (`scripts/e2e_modulo.py`): script manual que percorre as práticas de um único Módulo (01 ou 02) na conta AWS do executor. Lista os serviços e recursos que serão criados, pede confirmação, valida cada prática antes e depois da ação pela API da Plataforma, faz o Teardown e confere se sobrou algo.
 
 A mesma entrega corrige o viés de posição das respostas corretas nos quizzes dos três módulos, passa a medi-lo no lint e documenta no CONTRIBUTING a convenção "Correta." e "Incorreta." das explicações.
 
@@ -75,7 +75,7 @@ Conclusão: com o conteúdo atual, as regras (a) a (e) não geram Violação. S�
 - A API exige, em `POST`, os cabeçalhos `Host` e `Origin` de `127.0.0.1` ou `localhost` na porta publicada, `Content-Type: application/json` e `X-Workshop-Request: 1` (ADR-0004).
 - `docker-compose.yml` não usa `container_name`. Com `COMPOSE_PROJECT_NAME` próprio, os containers e as redes do e2e não colidem com os do estudante. O volume `./progress:/app/progress` é fixo, então o e2e o sobrescreve com um arquivo Compose temporário.
 - O container usa `AWS_DEFAULT_REGION` (padrão `us-east-1`) e os validadores calculam os nomes a partir dela. O boto3 do host precisa usar a mesma Region.
-- A stack se chama `workshop-<lab_id>` e recebe as tags `Project=aws-data-engineer-workshop` e `Lab=<lab_id>`. O Aviso de custo vem de `cost_notice` em `labs/<lab_id>/metadata.json`, carregado por `LabCatalog`.
+- A stack se chama `workshop-<lab_id>` e recebe as tags `Project=aws-data-engineer-workshop` e `Lab=<lab_id>`. Os nomes dos serviços da Lista de recursos do e2e vêm de `cost_notice` em `labs/<lab_id>/metadata.json`, carregado por `LabCatalog`.
 - `start.py` expõe `main(env, run, browser_open, ...)` com injeção de dependências, `default_port_checker` e usa `host_credentials.export_credentials`. O e2e reaproveita essas peças.
 
 ## Architecture
@@ -127,7 +127,7 @@ flowchart TD
     B -- não --> E2["Sai com 2"]
     B -- sim --> C["Pré-condições sem efeito:<br/>porta 5052, credenciais, Docker, conta"]
     C -- falha --> E3["Sai com 3"]
-    C --> D["Aviso de custo + confirmação"]
+    C --> D["Lista de recursos + confirmação"]
     D -- não confirmou --> E5["Sai com 5"]
     D --> F["Sobe a Plataforma isolada<br/>(projeto workshop-e2e, porta 5052)"]
     F --> G["Checagem prévia: nomes fixos<br/>do módulo não existem na conta"]
@@ -313,7 +313,7 @@ Valores aceitos: `01`, `1`, `lab-01`, `02`, `2`, `lab-02`. Não há opção para
 | 2 | Argumento inválido ou uso incorreto. Nada foi criado. |
 | 3 | Pré-condição não atendida: porta 5052 ocupada, credenciais inválidas, Docker ausente, a Plataforma não subiu, ou nomes do módulo já existentes na conta. Nada foi criado. |
 | 4 | Há Sobras, ou não foi possível conferir. Tem precedência sobre 1 e 130. |
-| 5 | O executor não confirmou o Aviso de custo. Nada foi criado. |
+| 5 | O executor não confirmou a criação dos recursos. Nada foi criado. |
 | 130 | Interrompido com Ctrl+C. O Teardown foi feito e não há Sobras. |
 
 #### Estrutura e injeção de dependências
@@ -330,7 +330,7 @@ Para testar sem AWS nem Docker, o fluxo é uma função `run_e2e(lab_id, deps)` 
 | `solvers` | Mapa de step para a ação de referência, com o Ledger. |
 | `clock`, `sleep` | Tempo e espera, trocáveis nos testes. |
 
-Funções puras de apoio, testáveis sem E/S: `parse_module` (argumento para `lab-NN` ou vazio), `format_cost_notice`, `compose_env`, `resolve_exit_code` e `format_leftovers`.
+Funções puras de apoio, testáveis sem E/S: `parse_module` (argumento para `lab-NN` ou vazio), `format_resource_plan`, `compose_env`, `resolve_exit_code` e `format_leftovers`.
 
 Tipos de dados:
 
@@ -348,7 +348,7 @@ Tipos de dados:
    - Credenciais do profile em `AWS_PROFILE`. Credenciais ausentes, expiradas ou de longa duração viram uma mensagem que orienta AWS IAM Identity Center (SSO) ou `aws login` (Requirement 11.4). Nenhum valor de credencial é impresso.
    - Docker disponível.
    - Identidade da conta pelo STS e Region de `AWS_DEFAULT_REGION` (padrão `us-east-1`). Imprime só conta, Region e profile (Requirement 11.5).
-2. **Aviso de custo** (código 5): `format_cost_notice` monta o texto a partir de `LabCatalog(labs_dir).get_lab(lab_id).cost_notice`, a mesma fonte da Plataforma (Requirement 9.5). O texto lista cada serviço com o link de preços e a frase "os valores dependem da Region e do uso; consulte as páginas oficiais". Não há USD (Requirement 9.2, ADR-0008). Depois pergunta `Digite "sim" para continuar:`. Só a resposta `sim` (comparada depois de `strip()` e `lower()`) prossegue. Qualquer outra, resposta vazia ou EOF encerra com 5 (Requirements 9.3 e 9.4).
+2. **Lista de recursos e confirmação** (código 5): `format_resource_plan` monta o texto com a Region, os nomes dos serviços de `LabCatalog(labs_dir).get_lab(lab_id).cost_notice` (a mesma fonte da Plataforma, Requirement 9.5), a stack `workshop-<lab_id>`, os recursos de `FIXED_NAMES` criados fora da stack e, no Módulo 02, o resíduo `/aws-glue/crawlers`. O texto não tem custo, USD nem links de preços (Requirement 9.2). O Aviso de custo do produto não muda (ADR-0008). Depois pergunta `Digite "sim" para criar esses recursos:`. Só a resposta `sim` (comparada depois de `strip()` e `lower()`) prossegue. Qualquer outra, resposta vazia ou EOF encerra com 5 (Requirements 9.3 e 9.4).
 3. **Sobe a Plataforma isolada.** `compose_env` copia o ambiente do chamador, define `WORKSHOP_PORT=5052`, `COMPOSE_PROJECT_NAME=workshop-e2e`, `AWS_PROFILE`, `AWS_DEFAULT_REGION` e um `COMPOSE_FILE` com um override temporário que troca só o volume de progresso. Chama `start.main` sem abrir o navegador. Falha: código 3. Daqui em diante tudo roda dentro do `try/finally` de limpeza (Requirement 11.2).
 4. **Checagem prévia de propriedade.** `aws.preexisting(lab_id)` procura os nomes fixos que a prática vai criar fora da stack: Access Point `analytics` (Módulo 01) e crawlers `workshop-lab-02-pedidos` e `workshop-lab-02-fontes` (Módulo 02). Procura também a stack `workshop-<lab_id>`. Se algo existir, o script sai com 3 e lista os itens e como removê-los. Isso garante que o Teardown nunca apague um recurso do estudante com o mesmo nome (Requirement 10.7).
 5. **Deploy.** `api.deploy(lab_id)`, depois consulta `stack_status` a cada 10 s até `CREATE_COMPLETE` (limite de 20 min). Estados de falha ou o limite viram falha de deploy.
@@ -408,7 +408,7 @@ Executado sempre, uma vez, no `finally` (Requirements 10.1 a 10.3):
 - **ADR-0014** (`docs/adr/0014-validacoes-automaticas-de-qualidade.md`), no modelo do `docs/adr/README.md`, com Status, Data, Contexto, Decisão, Alternativas rejeitadas e Consequências. Registra: o escopo dos Módulos_Alvo_Lint e Módulos_Alvo_E2E; o lint executado como testes pytest dentro do job `tests` (sem job novo); o Workflow_de_Links semanal, não bloqueante; o caráter manual do e2e; a validação antes e depois como exigência herdada do ADR-0011 e da issue #24; e a exclusão do step 15 do Módulo 01 do e2e, com os motivos (prática opcional, gera custo e usa duas Regions) (Requirements 1.1 a 1.3). Alternativas rejeitadas: job `content-lint` próprio (exigiria alterar os checks obrigatórios) e links conferidos no CI (rede instável bloquearia PR).
 - **Índice** `docs/adr/README.md`: ganha a linha do ADR-0014 (Requirement 1.4). O teste existente já confere que todo ADR está no índice.
 - **CONTRIBUTING**: na seção "Como escrever um módulo", descreve a convenção "Correta."/"Incorreta." no início de cada `explanation`, a regra de que `single` tem 1 correta e `multiple` tem 2 ou mais, e o limite de viés por posição. Descreve também como rodar o lint e o e2e (Requirements 5.4 e 12.7).
-- **README**: os dois comandos, com o Python_Principal, a porta 5052, o Aviso de custo e o fato de o e2e ser manual e fora do CI (Requirement 12.7).
+- **README**: os dois comandos, com o Python_Principal, a porta 5052, a lista de recursos, a confirmação e o fato de o e2e ser manual e fora do CI (Requirement 12.7).
 - **Fluxo do PR** (Requirement 12):
   1. A branch sai da Release_Ativa (`release/v0.3.0`) e o PR a tem como destino.
   2. Ao abrir o PR, a branch é rebaseada sobre `origin/release/v0.3.0`.
@@ -547,9 +547,9 @@ For any combinação de resultados das pré-condições (porta ocupada, credenci
 
 **Validates: Requirements 9.1, 9.3, 9.4, 11.3, 11.4**
 
-### Property 13: O Aviso de custo vem do catálogo e não tem USD
+### Property 13: A Lista de recursos vem do catálogo e não tem custo
 
-For any `cost_notice` com lista de serviços, o texto de `format_cost_notice` deve conter o nome e o link de preços de cada serviço, nenhum valor em USD (pelos mesmos padrões da regra `USD` do lint) e nenhum link fora de `https://aws.amazon.com/`. For any módulo do catálogo, o texto deve ser gerado só a partir do `cost_notice` carregado por `LabCatalog`.
+For any `cost_notice` com lista de serviços, o texto de `format_resource_plan` deve conter o nome e o link de preços de cada serviço, nenhum valor em USD (pelos mesmos padrões da regra `USD` do lint) e nenhum link fora de `https://aws.amazon.com/`. For any módulo do catálogo, o texto deve ser gerado só a partir do `cost_notice` carregado por `LabCatalog`.
 
 **Validates: Requirements 9.2, 9.5**
 

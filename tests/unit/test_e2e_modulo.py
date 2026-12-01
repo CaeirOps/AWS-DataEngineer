@@ -728,3 +728,35 @@ def test_refresh_com_chaves_no_ambiente_avisa_e_nao_reinicia(e2e):
     texto = "\n".join(saida)
     assert "validade das chaves" in texto and "SSO" in texto
     plat.down()
+
+
+# Requirement 9: o e2e lista o que cria e pede confirmacao, sem custo nem links de precos.
+@pytest.mark.parametrize("lab_id", MODULOS)
+def test_lista_de_recursos_nao_mostra_custo_nem_precos(e2e, lab_id):
+    texto = e2e.format_resource_plan(lab_id, "us-east-1", e2e.cost_notice_for(lab_id))
+    assert "workshop-%s" % lab_id in texto and "us-east-1" in texto
+    assert "Servicos:" in texto
+    assert not re.search(r"https?://|pricing|preco|custo|USD|\$", texto, re.IGNORECASE)
+
+
+def test_lista_de_recursos_do_modulo_02_cita_crawlers_e_residuo(e2e):
+    texto = e2e.format_resource_plan("lab-02", "us-east-1", e2e.cost_notice_for("lab-02"))
+    for nome in ("workshop-lab-02-pedidos", "workshop-lab-02-fontes", "/aws-glue/crawlers"):
+        assert nome in texto
+
+
+@pytest.mark.parametrize("resposta,esperado", [("sim", True), (" SIM ", True), ("", False), ("s", False)])
+def test_confirmacao_so_aceita_sim(e2e, resposta, esperado):
+    saida = []
+    deps = e2e.Deps(out=saida.append, ask=lambda _p: resposta)
+    ctx = e2e.E2EContext(lab_id="lab-01", deps=deps, ledger=e2e.Ledger())
+    assert e2e.confirm_creation(ctx) is esperado
+    assert not re.search(r"https?://|custo|USD", "\n".join(saida), re.IGNORECASE)
+
+
+def test_confirmacao_com_eof_recusa(e2e):
+    def ask(_p):
+        raise EOFError
+
+    ctx = e2e.E2EContext(lab_id="lab-01", deps=e2e.Deps(out=lambda _t: None, ask=ask), ledger=e2e.Ledger())
+    assert e2e.confirm_creation(ctx) is False

@@ -150,9 +150,9 @@ O lint de conteúdo roda como testes pytest dentro do job `tests` do CI, que já
     - Registrar no `Ledger` cada recurso criado fora da stack logo depois de criá-lo
     - Declarar uma variante errada (erro de propósito) nas práticas em que o validador tem um ramo de erro explícito; a lista sai da leitura de `app/validators/lab01.py` e `lab02.py`, e práticas sem ramo de erro explícito não têm erro de propósito
     - _Requirements: 7.4, 7.5, 8.5, 10.7_
-  - [x] 5.4 Implementar `run_e2e` e `main`: pré-condições, Aviso de custo, Plataforma isolada e deploy
+  - [x] 5.4 Implementar `run_e2e` e `main`: pré-condições, lista de recursos e confirmação, Plataforma isolada e deploy
     - Pré-condições sem efeito, com código 3: porta 5052 (`start.default_port_checker`), credenciais (`host_credentials.export_credentials`, com orientação de AWS IAM Identity Center (SSO) ou `aws login`), Docker, e conta, Region e profile impressos sem credenciais
-    - Aviso de custo e confirmação (`sim`, sem diferenciar maiúsculas nem espaços nas pontas; qualquer outra resposta ou EOF sai com 5); só depois sobe a Plataforma isolada com `start.main`, sem abrir o navegador
+    - Lista de recursos e confirmação (`sim`, sem diferenciar maiúsculas nem espaços nas pontas; qualquer outra resposta ou EOF sai com 5); só depois sobe a Plataforma isolada com `start.main`, sem abrir o navegador
     - Checagem prévia dos nomes fixos do módulo na conta (sai com 3 sem criar nem apagar nada) e deploy com espera por `CREATE_COMPLETE`
     - Argumento ausente, inválido ou com dois módulos sai com 2 antes de qualquer chamada externa
     - _Requirements: 7.1, 7.2, 7.3, 7.7, 9.1, 9.3, 9.4, 10.7, 11.1, 11.2, 11.3, 11.4, 11.5_
@@ -176,9 +176,9 @@ O lint de conteúdo roda como testes pytest dentro do job `tests` do CI, que já
     - Em `tests/unit/test_e2e_modulo.py`
     - **Property 12: Nenhuma chamada que cria algo acontece antes das pré-condições e da confirmação**
     - **Validates: Requirements 9.1, 9.3, 9.4, 11.3, 11.4**
-  - [ ]* 5.9 Escrever teste de propriedade para o Aviso de custo
+  - [ ]* 5.9 Escrever teste de propriedade para a Lista de recursos
     - Em `tests/unit/test_e2e_modulo.py`
-    - **Property 13: O Aviso de custo vem do catálogo e não tem USD**
+    - **Property 13: A Lista de recursos vem do catálogo e não tem custo**
     - **Validates: Requirements 9.2, 9.5**
   - [ ]* 5.10 Escrever teste de propriedade para a validação antes e depois
     - Em `tests/unit/test_e2e_modulo.py`
@@ -274,9 +274,9 @@ O lint de conteúdo roda como testes pytest dentro do job `tests` do CI, que já
     - _Requirements: 7.10, 10.3, 10.4, 10.5, 11.6_
 
 - [ ] 9. Executar o e2e no Módulo 02 (custo real na conta AWS)
-  - [ ] 9.1 AVISAR O USUÁRIO sobre o custo antes de rodar o Módulo 02
+  - [ ] 9.1 LISTAR os recursos e pedir confirmação antes de rodar o Módulo 02
     - Só começa depois da 8.3 (e da 8.4, se ela for feita); os Módulos 01 e 02 nunca rodam juntos nem em sequência no mesmo comando
-    - Apresentar a Region `us-east-1`, os serviços cobrados e os links do `cost_notice` de `labs/lab-02/metadata.json`, sem valores em USD, a stack `workshop-lab-02`, os crawlers do AWS Glue criados pelas práticas e o grupo de logs `/aws-glue/crawlers` como resíduo documentado; pedir confirmação explícita e, sem ela, não executar a 9.2
+    - Apresentar a Region `us-east-1`, os serviços do `cost_notice` de `labs/lab-02/metadata.json` (só os nomes, sem custo nem links de preços, porque o custo do desenvolvimento não é exibido ao mantenedor), a stack `workshop-lab-02`, os crawlers do AWS Glue criados pelas práticas e o grupo de logs `/aws-glue/crawlers` como resíduo documentado; pedir confirmação explícita e, sem ela, não executar a 9.2
     - _Requirements: 9.1, 9.2, 9.3_
   - [ ] 9.2 Executar `scripts/e2e_modulo.py 02`
     - Mesmas regras da 8.2: Módulo 02 sozinho, depois da confirmação, repassando a pergunta `sim` ao usuário; em falha, corrigir e repetir o aviso de custo antes de nova execução
