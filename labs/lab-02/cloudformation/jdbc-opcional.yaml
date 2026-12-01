@@ -775,25 +775,31 @@ Resources:
               except glue.exceptions.EntityNotFoundException:
                   pass
 
-          def apagar_enis_do_glue(props):
-              # O Glue deixa uma ENI por execucao do crawler na subnet e nao a apaga: so as desta role saem.
-              role, fim = props["CrawlerRoleArn"].split("/")[-1], time.time() + 120
+          def apagar_enis_do_glue(props, espera):
+              # O Glue solta as ENIs 5 a 8 minutos depois da ultima execucao do crawler e nao as apaga:
+              # espera cada uma ficar available e apaga so as desta role, nas subnets da stack.
+              role, fim = props["CrawlerRoleArn"].split("/")[-1], time.time() + espera
               while True:
                   enis = [e for e in paginar(ec2.describe_network_interfaces, "NetworkInterfaces", Filters=[
                       {"Name": "subnet-id", "Values": props["SubnetIds"]},
                       {"Name": "description", "Values": ["Attached to Glue using role*"]}]) if role in e["Description"]]
-                  if not enis or time.time() > fim:
-                      break
+                  pendentes = []
                   for e in enis:
-                      if e["Status"] == "available":
-                          try:
-                              ec2.delete_network_interface(NetworkInterfaceId=e["NetworkInterfaceId"])
-                          except Exception as exc:
-                              print(f"ENI {e['NetworkInterfaceId']}: {exc}")
-                  time.sleep(10)
+                      if e["Status"] != "available":
+                          pendentes.append(e)
+                          continue
+                      try:
+                          ec2.delete_network_interface(NetworkInterfaceId=e["NetworkInterfaceId"])
+                      except Exception as exc:
+                          print(f"ENI {e['NetworkInterfaceId']}: {exc}")
+                          pendentes.append(e)
+                  enis = pendentes
+                  if not enis or time.time() >= fim:
+                      break
+                  time.sleep(15)
               print("ENIs restantes:", [e["NetworkInterfaceId"] for e in enis])
 
-          def limpar(props):
+          def limpar(props, context):
               apagar_crawler(props["Crawler"])
               try:
                   glue.delete_connection(ConnectionName=props["Connection"])
@@ -815,7 +821,8 @@ Resources:
                   logs.delete_log_stream(logGroupName="/aws-glue/crawlers", logStreamName=stream["logStreamName"])
               # Falha aqui so e registrada: nao pode travar a exclusao da stack.
               try:
-                  apagar_enis_do_glue(props)
+                  espera = min(780, context.get_remaining_time_in_millis() / 1000 - 60)
+                  apagar_enis_do_glue(props, espera)
               except Exception as exc:
                   print(f"erro ao apagar ENIs do Glue: {type(exc).__name__}: {exc}")
 
@@ -832,7 +839,7 @@ Resources:
           def handler(event, context):
               try:
                   if event["RequestType"] == "Delete":
-                      limpar(event["ResourceProperties"])
+                      limpar(event["ResourceProperties"], context)
                   responder(event, context, "SUCCESS", "ok")
               except Exception as exc:
                   print(f"erro: {type(exc).__name__}: {exc}")
@@ -852,7 +859,7 @@ Resources:
       - Db
     Properties:
       ServiceToken: !GetAtt CleanupFunction.Arn
-      ServiceTimeout: 900
+      ServiceTimeout: 1000
       Crawler: workshop-lab-02-jdbc-banco
       Connection: workshop-lab-02-jdbc-conexao
       Database: !Ref GlueDatabase
