@@ -35,7 +35,7 @@ Um crawler com alvo JDBC percorre o banco pela conexão, lê o esquema (tabelas,
 - A tabela catalogada aponta para o banco: os **dados continuam no banco**, e o catálogo só guarda o esquema.
 - Para analisar esses dados com Athena ou Spark em larga escala, o caminho usual é copiá-los para o S3 com um job do Glue ou com o AWS DMS (Módulo 09).
 
-> [!TIP] Antes de rodar o crawler, use **Test connection** na conexão. A maioria dos problemas de rede aparece ali.
+> [!TIP] Se o crawler falhar, leia a mensagem completa da última execução (`aws glue get-crawler --name <crawler> --query Crawler.LastCrawl.ErrorMessage`): ela costuma dizer se o problema é o security group, a rota para o S3 ou a permissão da role. Para provar o caminho de rede entre a conexão e o banco, use o Reachability Analyzer da VPC ou o runbook `AWSSupport-TroubleshootGlueConnection` do AWS Systems Manager.
 
 > [!WARNING] Um crawler JDBC lê o catálogo do banco (esquema), mas faz uma amostragem leve. Mesmo assim, rode-o fora do horário de pico e com um usuário somente leitura.
 

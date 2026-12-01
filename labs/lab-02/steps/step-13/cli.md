@@ -20,7 +20,7 @@ aws cloudformation create-stack \
   --tags Key=Project,Value=aws-data-engineer-workshop Key=Lab,Value=lab-02
 ```
 
-**2. Espere a criação.** O banco leva em geral de 10 a 15 minutos, e cada verificação abaixo dura poucos segundos:
+**2. Espere a criação.** A stack leva cerca de 12 minutos, quase todo o tempo no banco:
 
 ```bash
 while true; do
@@ -53,7 +53,7 @@ GLUE_DB=$(saida GlueDatabaseName)
 echo "$JDBC_URL" "$SUBNET_ID" "$GLUE_SG" "$GLUE_DB"
 ```
 
-**4. Crie a conexão JDBC.** A credencial é o secret gerenciado pelo RDS, e não usuário e senha:
+**4. Crie a conexão JDBC.** O nome tem que ser exatamente `workshop-lab-02-jdbc-conexao`, porque a role do crawler só pode ler essa conexão. A credencial é o secret gerenciado pelo RDS, e não usuário e senha:
 
 ```bash
 aws glue create-connection --connection-input "{
@@ -71,7 +71,7 @@ aws glue create-connection --connection-input "{
 }"
 ```
 
-**5. Crie o crawler** com a conexão como fonte JDBC. O caminho `anycompany/public/%` segue o padrão `banco/esquema/tabela`:
+**5. Crie o crawler** com o nome exato `workshop-lab-02-jdbc-banco` e a conexão como fonte JDBC. O caminho `anycompany/public/%` segue o padrão `banco/esquema/tabela`:
 
 ```bash
 aws glue create-crawler \
@@ -81,7 +81,7 @@ aws glue create-crawler \
   --targets "{\"JdbcTargets\": [{\"ConnectionName\": \"$CONN\", \"Path\": \"anycompany/public/%\"}]}"
 ```
 
-**6. Execute e espere terminar.** A execução leva alguns minutos:
+**6. Execute e espere terminar.** A execução leva cerca de 5 minutos:
 
 ```bash
 aws glue start-crawler --name "$CRAWLER"
@@ -136,5 +136,8 @@ O comando do RDS responde `DBInstanceNotFound` quando o banco já foi removido. 
 
 ## Erros comuns
 
-- **O crawler termina em `FAILED` sem chegar ao banco.** Leia `aws glue get-crawler --name "$CRAWLER" --query Crawler.LastCrawl.ErrorMessage`. Confira se o security group da conexão tem uma regra de entrada, para todas as portas TCP, com origem o próprio security group: o Glue exige essa regra. A stack já cria a regra, e o erro aparece quando a conexão usa outro security group. Confira com `aws ec2 describe-security-groups --group-ids "$GLUE_SG" --query 'SecurityGroups[].IpPermissions'`.
+Em qualquer falha, leia a mensagem inteira, sem cortar: `aws glue get-crawler --name "$CRAWLER" --query Crawler.LastCrawl.ErrorMessage --output text`. O motivo vem no texto, e não só no status `FAILED`.
+
+- **`At least one security group must open all ingress ports.To limit traffic, the source security group in your inbound rule can be restricted to the same security group`.** A conexão usa um security group sem a regra de entrada, para todas as portas TCP, com origem o próprio security group. Por exemplo, isso acontece com o security group do banco. Use só o `GlueSecurityGroupId`, que já tem a regra. Confira com `aws ec2 describe-security-groups --group-ids "$GLUE_SG" --query 'SecurityGroups[].IpPermissions'`, corrija a conexão com `aws glue update-connection` e rode o crawler de novo.
+- **`InvalidInputException: Unable to retrieve jdbc connection`**, ao criar ou rodar o crawler. O nome da conexão é diferente de `workshop-lab-02-jdbc-conexao`. A role do crawler segue o privilégio mínimo e só tem `glue:GetConnection` nessa conexão. Com outro nome, o acesso é negado e o Glue devolve esse erro genérico. Use os nomes exatos de `CONN` e `CRAWLER`.
 - **`VPC S3 endpoint validation failed`.** A subnet da conexão não tem um gateway endpoint do S3 nem uma rota por NAT gateway, e o crawler falha antes de tentar o banco. Use a subnet da saída `SubnetId`.
