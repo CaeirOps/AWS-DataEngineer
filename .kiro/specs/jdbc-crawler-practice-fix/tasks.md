@@ -79,7 +79,7 @@
     - Se uma chamada falhar com credencial expirada ou `AccessDenied`, relatar o erro e o que ele bloqueia. Não substituir por outra checagem
     - _Requirements: 2.6_
 
-- [ ] 5. Correção: decisão e documentação do diagnóstico da prática JDBC
+- [x] 5. Correção: decisão e documentação do diagnóstico da prática JDBC (as subtarefas 7.x seguem pendentes)
 
   - [x] 5.1 Decidir o desfecho com base na evidência
     - **Resultado (segunda tentativa, 1 de dezembro de 2026):** desfecho 1 (a prática funciona), decidido pelo mantenedor com a recomendação do arquiteto.
@@ -121,7 +121,7 @@
     - _Requirements: 2.7_
 
   - [x] 5.6 Verificar que o teste de exploração agora passa
-    - **Resultado (segunda tentativa, 1 de dezembro de 2026):** tabela catalogada com scram-sha-256 e com md5, rede provada e ADR escrito. Zero sobras NÃO está afirmado: depende da tarefa 4, que segue pendente.
+    - **Resultado (segunda tentativa, 1 de dezembro de 2026):** tabela catalogada com scram-sha-256 e com md5, rede provada e ADR escrito. A tarefa 4 foi concluída e a conferência de sobras na us-east-1 está registrada em evidencia-diagnostico.md.
     - **Property 1: Expected Behavior** - Crawler JDBC catalogado ou retirada confirmada com causa registrada
     - **IMPORTANTE**: reexecutar o MESMO teste da tarefa 2. Não escrever um teste novo
     - Conferir, com a evidência da tarefa 2 e da tarefa 4: tabela catalogada ou retirada confirmada, causa registrada, rede provada, ADR escrito e zero sobras

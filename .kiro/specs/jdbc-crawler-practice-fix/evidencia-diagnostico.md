@@ -87,12 +87,12 @@ Medições do arquiteto na conta, Region `us-east-1`, sem ID de conta nem ARN.
 
 Medições do arquiteto na conta, Region `us-east-1`, 1 de dezembro de 2026, sem ID de conta nem ARN.
 
-- **Criação:** stack criada às 22:00:59 e `CREATE_COMPLETE` antes das 22:12 (cerca de 11 a 12 minutos). Conexão e crawler criados pelos comandos do `cli.md`.
+- **Criação:** stack criada às 22:00:59 e `CREATE_COMPLETE` antes das 22:12 (cerca de 11 minutos: menos de 11 minutos e 1 segundo). Conexão e crawler criados pelos comandos do `cli.md`.
 - **Crawler:** terminou por volta das 22:17, `LastCrawl.Status` = `SUCCEEDED`. Validador do repositório com sessão real: `passed=True`.
 - **Exclusão:** `delete-stack` pedido às 22:17:50, com as 4 ENIs do Glue (`Description` = `Attached to Glue using role: <role do crawler>`) ainda `in-use`.
-- **CloudTrail (`DeleteNetworkInterface`):** às 22:22:33, 22:22:38 e 22:22:46, a sessão `GlueJobRunnerSession` da role do crawler tentou apagar 3 ENIs e recebeu `Client.InvalidParameterValue` (`Network interface ... is currently in use`). Às 22:22:59 (2 eventos) e 22:23:15, a role de limpeza da stack (função `workshop-lab-02-jdbc-limpeza`) apagou 3 ENIs com sucesso. Às 22:24 a quarta já não existia. A condição `ec2:Subnet` da política funcionou numa chamada real.
+- **CloudTrail (`DeleteNetworkInterface`):** às 22:22:33, 22:22:38 e 22:22:46, a sessão `GlueJobRunnerSession` da role do crawler tentou apagar 3 ENIs e recebeu `Client.InvalidParameterValue` (`Network interface ... is currently in use`). Às 22:22:59 (2 eventos) e 22:23:15, a role de limpeza da stack (função `workshop-lab-02-jdbc-limpeza`) apagou 3 ENIs com sucesso. A quarta ENI (`eni-003c5a7d169b34693`) também foi apagada pela role de limpeza, às 22:24:31; a tentativa da sessão do Glue às 22:24:16 falhou com `currently in use`. Assim, a role de limpeza apagou as 4 (22:22:59 duas, 22:23:15 e 22:24:31). Às 22:24:26, 22:24:40 e 22:24:41 a sessão do Glue recebeu `InvalidNetworkInterfaceID.NotFound` nas outras três, já apagadas. A condição `ec2:Subnet` da política funcionou numa chamada real.
 - **Fim da exclusão:** `DescribeStacks` retornou "does not exist" às 22:40, cerca de 22 a 23 minutos depois do pedido, sem nenhuma ação manual. As streams do grupo `/aws-glue/crawlers` do crawler da stack foram removidas pela função de limpeza.
-- **Comparação:** nas duas execuções anteriores (versões sem espera longa), as 4 ENIs ficaram `available` e seguraram o security group e a subnet até serem apagadas à mão. Tempos de criação: 12 minutos (primeira), 13 a 14 (segunda) e 11 a 12 (terceira).
+- **Comparação:** nas duas execuções anteriores (versões sem espera longa), as 4 ENIs ficaram `available` e seguraram o security group e a subnet até serem apagadas à mão. Tempos de criação: 12 minutos (primeira), 13 a 14 (segunda) e cerca de 11 (terceira).
 
 ### Conferência de sobras na us-east-1 (depois da terceira exclusão)
 

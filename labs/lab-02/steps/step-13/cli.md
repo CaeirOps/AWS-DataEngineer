@@ -108,7 +108,7 @@ Clique em **Validar**.
 
 ## Limpeza
 
-**1. Exclua a stack.** Antes de remover o database, a subnet e o security group, a stack apaga o crawler, a conexão e as tabelas que você criou. A exclusão tem duas esperas. A primeira é a liberação das interfaces de rede da função de carga que roda na VPC, cerca de 19 minutos. A segunda são as interfaces de rede que o Glue deixa na subnet: ele as solta de 5 a 8 minutos depois do fim da última execução do crawler e não as apaga. A função de limpeza da stack espera até cerca de 13 minutos e apaga cada uma quando ela fica disponível. Na última execução de teste, a exclusão terminou sozinha em cerca de 22 a 23 minutos, e a função de limpeza apagou as interfaces do Glue quando elas ficaram disponíveis:
+**1. Exclua a stack.** Antes de remover o database, a subnet e o security group, a stack apaga o crawler, a conexão e as tabelas que você criou. A exclusão tem duas esperas, que correm em paralelo: a liberação das interfaces de rede da função de carga que roda na VPC (cerca de 19 minutos) e as interfaces de rede que o Glue deixa na subnet (ele as solta de 5 a 8 minutos depois do fim da última execução do crawler e não as apaga). A função de limpeza da stack espera até cerca de 13 minutos e apaga cada uma quando ela fica disponível. Na última execução de teste, a exclusão total levou cerca de 22 a 23 minutos, sem ação manual. A função de limpeza foi validada em uma execução completa; se ela não conseguir apagar as interfaces, vale o guia de exclusão parada em **Erros comuns**:
 
 ```bash
 aws cloudformation delete-stack --stack-name "$STACK"
