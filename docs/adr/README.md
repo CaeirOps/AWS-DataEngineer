@@ -49,3 +49,4 @@ O que fica mais fácil, o que fica mais difícil e o que precisa ser acompanhado
 | [0011](0011-padrao-de-modulo-com-pratica.md) | Padrão de módulo com prática: stack, limpeza, validadores e teste na conta | Aceito |
 | [0012](0012-pratica-jdbc-retirada-do-modulo-02.md) | Prática opcional de crawler JDBC retirada do Módulo 02 | Aceito |
 | [0015](0015-guardrails-de-contribuicao-e-kiro-web.md) | Guardrails de contribuição em camadas e desenvolvimento no Kiro Web | Aceito |
+| [0016](0016-decisoes-do-modulo-03-athena.md) | Decisões de projeto do Módulo 03: workgroup com política imposta, CTAS, limpeza e validadores | Aceito |

@@ -807,7 +807,8 @@ Princípio: "security first", seguindo as recomendações de segurança do GitHu
     - Apresentar o módulo pronto ao mantenedor e aguardar a aprovação antes do próximo módulo
     - Estado em 2026-11-28 (passagem para o Kiro Web): conteúdo, stack, validadores e quiz prontos na branch `lab/03-athena` (PR em rascunho). A suíte local passa (754 testes, 11 pulados) e o `cfn-lint` e o `cfn-guard` passaram na stack
     - Falta, nesta ordem: (1) renovar a sessão SSO com o mantenedor e conferir se a stack de teste `workshop-lab-03` ainda existe; (2) testar o teardown com uma sessão Spark ativa e um notebook criado fora da stack, e conferir que nada sobrou (sessões, log group `/aws-athena/workshop-lab-03-spark`, tabelas, views, bucket e workgroups); (3) com um deploy limpo, executar os blocos de cada `cli.md`, rodando o validador antes (deve falhar) e depois (deve passar); (4) pedir a autorização do mantenedor para cada etapa que cria recursos; (5) tirar o PR do rascunho e aguardar a aprovação, sem merge
-    - Pendente: número do ADR para as decisões do módulo (ver a descrição do PR). O 0013 está reservado ao bugfix da issue #20 e o 0014, à issue #24
+    - Nota (ADR): as decisões do módulo estão no ADR-0016 (o 0013 está reservado ao bugfix da issue #20 e o 0014, à issue #24)
+    - Status da 19.8 em 2026-12-01: continua pendente. Os passos (1) a (5) dependem de SSO renovado e da autorização do mantenedor, com serviços, custo e prazo. Nenhum recurso foi criado e nenhum comando AWS foi executado nesta sessão
     - _Requirements: 7.1, 7.3, 19.4_
 
 - [ ] 20. Módulo 04 - ETL com Glue e PySpark (D1, D3)
