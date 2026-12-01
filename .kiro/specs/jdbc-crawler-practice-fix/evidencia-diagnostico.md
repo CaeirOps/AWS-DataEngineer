@@ -1,6 +1,6 @@
 # Evidência do diagnóstico JDBC (issue #20), segunda tentativa
 
-Este arquivo registra o que os dados da conta mostraram. Não contém credenciais, ID de conta, ARN real nem nome de profile. Horários em UTC, 1 de dezembro de 2026, Region us-east-1. O template usado foi `labs/lab-02/diagnostico-jdbc/cloudformation/diagnostico.yaml`, com RDS for PostgreSQL 16.13 (`db.t4g.micro`, sem Multi-AZ, sem acesso público, criptografado) e secret gerenciado pelo RDS.
+Este arquivo registra o que os dados da conta mostraram. Não contém credenciais, ID de conta, ARN real nem nome de profile. Horários em UTC, 1 de dezembro de 2026, Region us-east-1. O template usado (`diagnostico.yaml`, removido do PR e recuperável pelo commit `42f161f`) tinha RDS for PostgreSQL 16.13 (`db.t4g.micro`, sem Multi-AZ, sem acesso público, criptografado) e secret gerenciado pelo RDS.
 
 ## Cronologia das stacks
 

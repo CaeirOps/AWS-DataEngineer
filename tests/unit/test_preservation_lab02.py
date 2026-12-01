@@ -201,15 +201,14 @@ def test_stack_has_no_database_or_hourly_resource(data):
 
 
 def test_stack_has_no_jdbc_connection():
-    """A prática JDBC não faz parte da stack obrigatória (ADR-0012)."""
+    """A prática JDBC não faz parte da stack obrigatória (ADR-0013)."""
     assert "AWS::Glue::Connection" not in {r["Type"] for r in _stack_resources().values()}
 
 
 def test_optional_practice_template_is_not_the_module_stack():
     """A prática JDBC opcional (step-13) usa a stack separada `jdbc-opcional.yaml`.
 
-    O catálogo e o deploy do módulo só leem `cloudformation/stack.yaml`, e o template
-    de diagnóstico continua fora do módulo.
+    O catálogo e o deploy do módulo só leem `cloudformation/stack.yaml`.
     """
     lab = LabCatalog(default_labs_dir()).get_lab(LAB_ID)
     assert lab is not None

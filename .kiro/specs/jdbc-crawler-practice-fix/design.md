@@ -115,7 +115,7 @@ A mudança tem duas partes. A parte de diagnóstico produz artefatos descartáve
 
 **Parte A: diagnóstico (todos os desfechos)**
 
-**Arquivo novo**: `labs/lab-02/diagnostico-jdbc/cloudformation/diagnostico.yaml` (caminho proposto; ver nota abaixo)
+**Arquivo novo**: `labs/lab-02/diagnostico-jdbc/cloudformation/diagnostico.yaml` (caminho proposto; ver nota abaixo). Removido do PR na tarefa 5.4 e recuperável pelo commit `42f161f`
 
 **Mudanças**:
 1. **Template de diagnóstico por IaC**: cria VPC de teste (ou usa subnets privadas parametrizadas), security group com regra de autorreferência e entrada 5432 só da origem do Glue, gateway endpoint do S3, RDS for PostgreSQL pequeno (menor classe, sem Multi-AZ, sem acesso público, armazenamento criptografado, sem retenção de backup além do mínimo), secret gerenciado pelo RDS, conexão JDBC do Glue, database de destino e role do crawler com privilégio mínimo (conexão, secret específico, JAR no S3).
