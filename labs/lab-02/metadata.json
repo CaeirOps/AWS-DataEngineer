@@ -1,7 +1,7 @@
 {
   "lab_id": "lab-02",
   "title": "Módulo 02 - Catálogo de dados",
-  "description": "Construa o catálogo técnico da AnyCompany com o AWS Glue Data Catalog: descubra esquemas com crawlers, sincronize partições, agende a atualização, trate a mudança de esquema e conheça as conexões JDBC.",
+  "description": "Construa o catálogo técnico da AnyCompany com o AWS Glue Data Catalog: descubra esquemas com crawlers, sincronize partições, agende a atualização, trate a mudança de esquema e conheça as conexões JDBC e, se quiser, catalogue um banco PostgreSQL com um crawler JDBC (prática opcional).",
   "difficulty": "intermediario",
   "estimated_duration_minutes": 120,
   "dea_domains": [
@@ -19,7 +19,10 @@
     "Amazon S3",
     "Amazon CloudWatch Logs",
     "AWS IAM",
-    "AWS CloudFormation"
+    "AWS CloudFormation",
+    "Amazon RDS",
+    "Amazon VPC",
+    "AWS Secrets Manager"
   ],
   "skills": [
     "1.1.5",
@@ -45,6 +48,18 @@
       {
         "name": "Amazon CloudWatch Logs",
         "pricing_url": "https://aws.amazon.com/cloudwatch/pricing/"
+      },
+      {
+        "name": "Amazon RDS for PostgreSQL (prática opcional JDBC)",
+        "pricing_url": "https://aws.amazon.com/rds/postgresql/pricing/"
+      },
+      {
+        "name": "Amazon VPC, endpoints de interface (prática opcional JDBC)",
+        "pricing_url": "https://aws.amazon.com/privatelink/pricing/"
+      },
+      {
+        "name": "AWS Secrets Manager (prática opcional JDBC)",
+        "pricing_url": "https://aws.amazon.com/secrets-manager/pricing/"
       }
     ]
   },
@@ -56,7 +71,8 @@
     "recommended": [
       "Módulo 00 - Fundamentos de engenharia de dados",
       "Módulo 01 - S3 e data lake",
-      "AWS CLI v2 configurada no seu computador, para a trilha CLI"
+      "AWS CLI v2 configurada no seu computador, para a trilha CLI",
+      "Para a prática opcional JDBC (step 13): permissão para criar VPC, endpoints, instância RDS, secrets e funções Lambda"
     ]
   },
   "steps": [
@@ -188,6 +204,22 @@
       ]
     },
     {
+      "step_id": "step-13",
+      "title": "Catalogar um banco PostgreSQL com crawler JDBC (opcional)",
+      "type": "task",
+      "hint_threshold": 2,
+      "paths": [
+        "console",
+        "cli"
+      ],
+      "skills": [
+        "2.2.5",
+        "1.2.2"
+      ],
+      "optional": true,
+      "cost_note": "A prática cria um banco RDS for PostgreSQL, um endpoint de interface do Secrets Manager e um secret, cobrados por hora enquanto a stack existir. Tudo fica em uma stack separada, workshop-lab-02-jdbc: exclua a stack ao terminar (a exclusão levou cerca de 22 a 23 minutos no teste) e confira que não sobrou nada."
+    },
+    {
       "step_id": "step-14",
       "title": "Verificação de conhecimento",
       "type": "quiz",
@@ -216,6 +248,7 @@
   ],
   "residual_resources": [
     "O grupo de logs /aws-glue/crawlers, padrão do AWS Glue e compartilhado com outros crawlers da conta: o teardown apaga só os logs dos crawlers do módulo e deixa o grupo, que fica vazio",
+    "Prática opcional (step 13): a stack workshop-lab-02-jdbc não é removida pelo teardown do módulo. Exclua-a pelo step 13: ela cobra por hora (banco RDS, endpoint de interface e secret)",
     "Arquivos locais criados na trilha CLI (por exemplo crawler-fontes.json)"
   ]
 }

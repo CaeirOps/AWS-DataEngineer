@@ -1,0 +1,6 @@
+- Os nomes são fixos: stack `workshop-lab-02-jdbc`, conexão `workshop-lab-02-jdbc-conexao` e crawler `workshop-lab-02-jdbc-banco`. O validador procura exatamente esses nomes.
+- A conexão usa o secret da saída `SecretArn`, e não usuário e senha. A subnet e o security group também vêm das saídas da stack.
+- O **Include path** do crawler é `anycompany/public/%`: banco, esquema e todas as tabelas.
+- O database de destino do crawler é `workshop-lab-02-jdbc-catalogo`, e não o `workshop-lab-02-anycompany` do restante do módulo.
+- Se o crawler falhou, abra **Crawler runs** e leia a mensagem inteira. Compare com a seção **Erros comuns** do passo.
+- Os nomes precisam ser exatos porque a role do crawler só pode ler a conexão `workshop-lab-02-jdbc-conexao`. Um nome diferente causa `Unable to retrieve jdbc connection`.

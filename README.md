@@ -39,7 +39,7 @@ A progressão vai dos fundamentos ao projeto final e cobre as 120 skills dos qua
 |---|---|---|
 | 00 | Fundamentos de engenharia de dados (só teoria, sem custo) | D1, D2 |
 | 01 | S3 e data lake | D2, D1 |
-| 02 | Catálogo de dados | D2 |
+| 02 | Catálogo de dados (com prática opcional de crawler JDBC, stack separada e com Aviso de custo) | D2 |
 | 03 | Athena e SQL analítico | D3 |
 | 04 | ETL com Glue e PySpark | D1, D3 |
 | 05 | EMR Serverless e escolha do motor de processamento | D1, D3 |
@@ -224,7 +224,6 @@ git push origin origin/main:refs/heads/release/vX.Y.Z
 
 ## Melhorias futuras
 
-- **Prática opcional de crawler JDBC no Módulo 02.** Foi testada na conta com Amazon Aurora PostgreSQL Serverless v2, RDS Data API, secret gerenciado pelo RDS e conexão do Glue na VPC, e não funcionou: o crawler falhou com `Test connection failed` sem chegar ao banco, e com driver JDBC próprio falhou com `JDBC connection not found`. A prática foi retirada para o módulo não publicar um passo que não funciona. As skills 2.2.5 e 1.2.2 seguem cobertas pela teoria e pela Verificação de conhecimento, e voltam com prática no Módulo 09 (migração e CDC).
 - **Estimativa de custo em USD por módulo.** A ideia é gerá-la por script a partir do AWS Price List API (`pricing:GetProducts`, somente leitura), com premissas de uso versionadas e revisadas, cálculo determinístico e data da consulta. Ela só entra quando o método for reprodutível e revisado pelo mantenedor. Até lá, o Aviso de custo mostra os serviços cobrados e as páginas oficiais de preços.
 
 ---

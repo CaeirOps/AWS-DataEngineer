@@ -1,0 +1,898 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Workshop AWS Data Engineer, Modulo 02, pratica opcional de crawler JDBC. Cria uma
+  VPC isolada, um banco RDS for PostgreSQL pequeno com secret gerenciado pelo RDS,
+  dados ficticios da AnyCompany, a role do crawler e um database do Glue. A conexao
+  JDBC e o crawler sao criados por voce. Cobrado por hora: exclua a stack ao terminar.
+
+Metadata:
+  com.aws.cloudformation.Context:
+    why: >-
+      Pratica opcional, separada da stack workshop-lab-02 porque o banco, o endpoint de
+      interface e o secret cobram por hora. A pessoa cria a conexao JDBC e o crawler; a
+      stack entrega a rede, o banco e as permissoes.
+    must:
+      - Nome da stack workshop-lab-02-jdbc e nomes fixos com o prefixo workshop-lab-02-jdbc, porque o validador e as instrucoes de CLI os calculam.
+      - A funcao de carga fica na VPC e nao alcanca a API do Glue; a limpeza do crawler, da conexao e das tabelas e outra funcao, fora da VPC.
+      - Driver JDBC padrao do crawler. Nao cria driver proprio, bucket, md5 nem Flow Logs.
+
+Parameters:
+  PostgresVersion:
+    Type: String
+    Default: "16.13"
+    AllowedPattern: "^16\\.[0-9]+$"
+    ConstraintDescription: Use uma versao 16.x do RDS for PostgreSQL.
+    Description: >-
+      Versao 16.x do RDS for PostgreSQL (o parameter group e postgres16). Se a versao padrao
+      nao existir mais na Region, liste as versoes com aws rds describe-db-engine-versions --engine postgres.
+
+Resources:
+  # ------------------------------------------------------------------- Rede
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: workshop-lab-02-jdbc-vpc
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  SubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: workshop-lab-02-jdbc-privada-a
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  SubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: workshop-lab-02-jdbc-privada-b
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: workshop-lab-02-jdbc-privada
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  RouteTableAssociationA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref RouteTable
+      SubnetId: !Ref SubnetA
+
+  RouteTableAssociationB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref RouteTable
+      SubnetId: !Ref SubnetB
+
+  # Sem internet gateway e sem NAT: o acesso ao S3 e ao Secrets Manager e por endpoint.
+  # O crawler JDBC do Glue exige o gateway endpoint do S3 na subnet da conexao.
+  S3GatewayEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      VpcEndpointType: Gateway
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3"
+      RouteTableIds:
+        - !Ref RouteTable
+
+  SecretsManagerEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      VpcEndpointType: Interface
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.secretsmanager"
+      PrivateDnsEnabled: true
+      SubnetIds:
+        - !Ref SubnetA
+        - !Ref SubnetB
+      SecurityGroupIds:
+        - !Ref EndpointSecurityGroup
+
+  # ------------------------------------------------------- Security groups
+  # Egress padrao (todo o trafego): a VPC nao tem rota para a internet.
+  GlueSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ENI do Glue da conexao JDBC
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: workshop-lab-02-jdbc-glue
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  # O Glue exige regra de entrada do proprio security group, todas as portas TCP.
+  GlueSelfIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref GlueSecurityGroup
+      SourceSecurityGroupId: !Ref GlueSecurityGroup
+      IpProtocol: tcp
+      FromPort: 0
+      ToPort: 65535
+      Description: Autorreferencia exigida pelo Glue
+
+  LoaderSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Funcao de carga dos dados ficticios
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: workshop-lab-02-jdbc-carga
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  DbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Banco PostgreSQL (5432 so do Glue e da funcao de carga)
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref GlueSecurityGroup
+          Description: Glue
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref LoaderSecurityGroup
+          Description: Funcao de carga
+      Tags:
+        - Key: Name
+          Value: workshop-lab-02-jdbc-db
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  EndpointSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Endpoint do Secrets Manager (443 so do Glue e da funcao de carga)
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          SourceSecurityGroupId: !Ref GlueSecurityGroup
+          Description: Glue
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          SourceSecurityGroupId: !Ref LoaderSecurityGroup
+          Description: Funcao de carga
+      Tags:
+        - Key: Name
+          Value: workshop-lab-02-jdbc-endpoint
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  # ----------------------------------------------------------------- Banco
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Subnets privadas do banco da pratica JDBC
+      SubnetIds:
+        - !Ref SubnetA
+        - !Ref SubnetB
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  DbParameterGroup:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      Description: Parametros do banco da pratica JDBC
+      Family: postgres16
+      Parameters:
+        password_encryption: scram-sha-256
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  Db:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      DBInstanceIdentifier: workshop-lab-02-jdbc-pg
+      Engine: postgres
+      EngineVersion: !Ref PostgresVersion
+      DBInstanceClass: db.t4g.micro
+      AllocatedStorage: "20"
+      StorageType: gp3
+      StorageEncrypted: true
+      MultiAZ: false
+      PubliclyAccessible: false
+      DBName: anycompany
+      MasterUsername: workshop_admin
+      ManageMasterUserPassword: true
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      DBParameterGroupName: !Ref DbParameterGroup
+      VPCSecurityGroups:
+        - !Ref DbSecurityGroup
+      BackupRetentionPeriod: 0
+      DeleteAutomatedBackups: true
+      DeletionProtection: false
+      AutoMinorVersionUpgrade: false
+      CopyTagsToSnapshot: false
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  # ------------------------------------------------------------------ Glue
+  GlueDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: workshop-lab-02-jdbc-catalogo
+        Description: Destino das tabelas do crawler JDBC (dados ficticios da AnyCompany)
+
+  CrawlerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: glue.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: crawler-jdbc
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: CatalogoDaPratica
+                Effect: Allow
+                Action:
+                  - glue:GetDatabase
+                  - glue:GetTable
+                  - glue:GetTables
+                  - glue:CreateTable
+                  - glue:UpdateTable
+                  - glue:GetPartition
+                  - glue:GetPartitions
+                  - glue:BatchGetPartition
+                  - glue:CreatePartition
+                  - glue:BatchCreatePartition
+                  - glue:UpdatePartition
+                  - glue:BatchUpdatePartition
+                  - glue:DeletePartition
+                  - glue:BatchDeletePartition
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog"
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:database/${GlueDatabase}"
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:table/${GlueDatabase}/*"
+              - Sid: LerAConexao
+                Effect: Allow
+                Action: glue:GetConnection
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog"
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:connection/workshop-lab-02-jdbc-conexao"
+              - Sid: LerSecretDoBanco
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !GetAtt Db.MasterUserSecret.SecretArn
+              - Sid: DecifrarSecretPeloSecretsManager
+                Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub "secretsmanager.${AWS::Region}.amazonaws.com"
+              # Operacoes de rede do Glue para a ENI da conexao: nao aceitam escopo por recurso.
+              - Sid: RedeDaConexao
+                Effect: Allow
+                Action:
+                  - ec2:CreateNetworkInterface
+                  - ec2:DeleteNetworkInterface
+                  - ec2:DescribeNetworkInterfaces
+                  - ec2:DescribeSubnets
+                  - ec2:DescribeSecurityGroups
+                  - ec2:DescribeVpcEndpoints
+                  - ec2:DescribeRouteTables
+                  - ec2:DescribeVpcAttribute
+                Resource: "*"
+              - Sid: EtiquetasDaEni
+                Effect: Allow
+                Action:
+                  - ec2:CreateTags
+                  - ec2:DeleteTags
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*"
+              - Sid: LogsDoCrawler
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws-glue/crawlers*"
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  # ------------------------------------------------------ Funcao de carga
+  # Fica na VPC (alcanca o banco) e por isso nao alcanca a API do Glue: nao limpa nada do Glue.
+  LoaderLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: /aws/lambda/workshop-lab-02-jdbc-carga
+      RetentionInDays: 7
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  LoaderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: carga
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: LerSecretDoBanco
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !GetAtt Db.MasterUserSecret.SecretArn
+              - Sid: DecifrarSecretPeloSecretsManager
+                Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub "secretsmanager.${AWS::Region}.amazonaws.com"
+              # Operacoes de ENI da Lambda em VPC: nao aceitam escopo por recurso.
+              - Sid: RedeDaFuncao
+                Effect: Allow
+                Action:
+                  - ec2:CreateNetworkInterface
+                  - ec2:DescribeNetworkInterfaces
+                  - ec2:DeleteNetworkInterface
+                  - ec2:DescribeSubnets
+                  - ec2:AssignPrivateIpAddresses
+                  - ec2:UnassignPrivateIpAddresses
+                Resource: "*"
+              - Sid: Logs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${LoaderLogGroup.Arn}:*"
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  LoaderFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: workshop-lab-02-jdbc-carga
+      Description: Carrega os dados ficticios de pedidos no PostgreSQL
+      Runtime: python3.13
+      Architectures:
+        - arm64
+      Handler: index.handler
+      MemorySize: 128
+      Timeout: 300
+      Role: !GetAtt LoaderRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref LoaderLogGroup
+      VpcConfig:
+        SubnetIds:
+          - !Ref SubnetA
+          - !Ref SubnetB
+        SecurityGroupIds:
+          - !Ref LoaderSecurityGroup
+      Code:
+        ZipFile: |
+          import base64, hashlib, hmac, json, os, socket, ssl, struct, time, urllib.request
+          import boto3
+
+          # Cliente minimo do protocolo PostgreSQL (consulta simples), sem dependencias externas.
+          # Ele tambem informa o metodo de autenticacao que o servidor pediu.
+
+          def ler(s, n):
+              buf = b""
+              while len(buf) < n:
+                  parte = s.recv(n - len(buf))
+                  if not parte:
+                      raise ConnectionError("conexao encerrada pelo servidor")
+                  buf += parte
+              return buf
+
+          def receber(s):
+              codigo = ler(s, 1)
+              (tam,) = struct.unpack("!I", ler(s, 4))
+              return codigo, ler(s, tam - 4)
+
+          def enviar(s, codigo, corpo):
+              s.sendall(codigo + struct.pack("!I", len(corpo) + 4) + corpo)
+
+          def erro_pg(corpo):
+              campos = [c for c in corpo.split(b"\0") if c]
+              msgs = [c[1:].decode(errors="replace") for c in campos if c[:1] == b"M"]
+              return msgs[0] if msgs else "erro sem mensagem"
+
+          def conectar(host, usuario, senha, banco):
+              s = socket.create_connection((host, 5432), timeout=20)
+              s.sendall(struct.pack("!II", 8, 80877103))
+              if ler(s, 1) == b"S":
+                  # Dentro da VPC isolada; sem o bundle de CA do RDS na funcao, so cifra o canal.
+                  ctx = ssl.create_default_context()
+                  ctx.check_hostname = False
+                  ctx.verify_mode = ssl.CERT_NONE
+                  s = ctx.wrap_socket(s, server_hostname=host)
+              corpo = struct.pack("!I", 196608) + f"user\0{usuario}\0database\0{banco}\0\0".encode()
+              s.sendall(struct.pack("!I", len(corpo) + 4) + corpo)
+              pw = senha.encode()
+              metodo = "nenhum"
+              st = {}
+              while True:
+                  cod, p = receber(s)
+                  if cod == b"E":
+                      raise RuntimeError(erro_pg(p))
+                  if cod == b"Z":
+                      return s, metodo
+                  if cod != b"R":
+                      continue
+                  (tipo,) = struct.unpack("!I", p[:4])
+                  if tipo == 0:
+                      continue
+                  if tipo == 3:
+                      metodo = "texto-puro"
+                      enviar(s, b"p", pw + b"\0")
+                  elif tipo == 5:
+                      metodo = "md5"
+                      interno = hashlib.md5(pw + usuario.encode()).hexdigest()
+                      externo = "md5" + hashlib.md5(interno.encode() + p[4:8]).hexdigest()
+                      enviar(s, b"p", externo.encode() + b"\0")
+                  elif tipo == 10:
+                      metodo = "scram-sha-256"
+                      st["nonce"] = base64.b64encode(os.urandom(18)).decode()
+                      st["bare"] = "n=,r=" + st["nonce"]
+                      msg = ("n,," + st["bare"]).encode()
+                      enviar(s, b"p", b"SCRAM-SHA-256\0" + struct.pack("!I", len(msg)) + msg)
+                  elif tipo == 11:
+                      primeira = p[4:].decode()
+                      a = dict(x.split("=", 1) for x in primeira.split(","))
+                      if not a["r"].startswith(st["nonce"]):
+                          raise RuntimeError("nonce SCRAM invalido")
+                      salgada = hashlib.pbkdf2_hmac("sha256", pw, base64.b64decode(a["s"]), int(a["i"]))
+                      chave = hmac.new(salgada, b"Client Key", "sha256").digest()
+                      sem_prova = "c=biws,r=" + a["r"]
+                      auth = (st["bare"] + "," + primeira + "," + sem_prova).encode()
+                      assinatura = hmac.new(hashlib.sha256(chave).digest(), auth, "sha256").digest()
+                      prova = bytes(x ^ y for x, y in zip(chave, assinatura))
+                      st["servidor"] = hmac.new(hmac.new(salgada, b"Server Key", "sha256").digest(), auth, "sha256").digest()
+                      enviar(s, b"p", (sem_prova + ",p=" + base64.b64encode(prova).decode()).encode())
+                  elif tipo == 12:
+                      v = dict(x.split("=", 1) for x in p[4:].decode().split(","))["v"]
+                      if base64.b64decode(v) != st["servidor"]:
+                          raise RuntimeError("assinatura SCRAM do servidor invalida")
+                  else:
+                      raise RuntimeError(f"metodo de autenticacao nao suportado: {tipo}")
+
+          def executar(s, sql):
+              enviar(s, b"Q", sql.encode() + b"\0")
+              erro = None
+              while True:
+                  cod, p = receber(s)
+                  if cod == b"E":
+                      erro = erro_pg(p)
+                  if cod == b"Z":
+                      if erro:
+                          raise RuntimeError(erro)
+                      return
+
+          DADOS = (
+              "CREATE TABLE IF NOT EXISTS pedidos_ficticios ("
+              "id_pedido integer PRIMARY KEY, id_loja text, valor numeric(10,2), status text);"
+              "INSERT INTO pedidos_ficticios SELECT * FROM (VALUES "
+              "(1,'04',19.90,'pago'),(2,'09',54.35,'pago'),(3,'17',120.00,'cancelado'),"
+              "(4,'23',79.90,'pago'),(5,'04',33.10,'pago')) AS v(id_pedido,id_loja,valor,status) "
+              "WHERE NOT EXISTS (SELECT 1 FROM pedidos_ficticios);"
+          )
+
+          def carregar(props):
+              sm = boto3.client("secretsmanager")
+              seg = json.loads(sm.get_secret_value(SecretId=props["SecretArn"])["SecretString"])
+              usuario, senha = seg["username"], seg["password"]
+              ultimo = None
+              for _ in range(12):
+                  try:
+                      s, _m = conectar(props["Host"], usuario, senha, props["Database"])
+                      break
+                  except (OSError, RuntimeError) as exc:
+                      ultimo = exc
+                      time.sleep(10)
+              else:
+                  raise ultimo
+              lit = senha.replace("'", "''")
+              executar(s, f"SET password_encryption = '{props['PasswordEncryption']}'; "
+                          f"ALTER ROLE \"{usuario}\" PASSWORD '{lit}'; " + DADOS)
+              s.close()
+              s2, metodo = conectar(props["Host"], usuario, senha, props["Database"])
+              s2.close()
+              return {"AuthMethod": metodo}
+
+          def responder(event, context, status, motivo, dados=None):
+              corpo = json.dumps({
+                  "Status": status, "Reason": f"{motivo} (log: {context.log_stream_name})"[:1000],
+                  "PhysicalResourceId": event.get("PhysicalResourceId") or "workshop-lab-02-jdbc-carga",
+                  "StackId": event["StackId"], "RequestId": event["RequestId"],
+                  "LogicalResourceId": event["LogicalResourceId"], "Data": dados or {}}).encode()
+              req = urllib.request.Request(event["ResponseURL"], data=corpo, method="PUT",
+                                           headers={"Content-Type": "", "Content-Length": str(len(corpo))})
+              urllib.request.urlopen(req, timeout=30)
+
+          def handler(event, context):
+              props = event["ResourceProperties"]
+              try:
+                  dados = {}
+                  if event["RequestType"] in ("Create", "Update"):
+                      dados = carregar(props)
+                  responder(event, context, "SUCCESS", "ok", dados)
+              except Exception as exc:
+                  print(f"erro: {type(exc).__name__}: {exc}")
+                  responder(event, context, "FAILED", f"{type(exc).__name__}: {exc}")
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  # Os endpoints precisam existir para a funcao ler o secret e responder ao CloudFormation (via S3).
+  DadosFicticios:
+    Type: Custom::DadosFicticios
+    DependsOn:
+      - DbParameterGroup
+      - S3GatewayEndpoint
+      - SecretsManagerEndpoint
+      - RouteTableAssociationA
+      - RouteTableAssociationB
+      - LoaderLogGroup
+    Properties:
+      ServiceToken: !GetAtt LoaderFunction.Arn
+      ServiceTimeout: 300
+      Host: !GetAtt Db.Endpoint.Address
+      Database: anycompany
+      SecretArn: !GetAtt Db.MasterUserSecret.SecretArn
+      PasswordEncryption: scram-sha-256
+
+  # ------------------------------------------------ Funcao de limpeza do Glue
+  # Fora da VPC, para alcancar a API do Glue. No delete apaga o que a pessoa criou
+  # (crawler, conexao, tabelas e interfaces de rede do Glue) antes de a stack remover o database, a subnet e o security group.
+  CleanupLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: /aws/lambda/workshop-lab-02-jdbc-limpeza
+      RetentionInDays: 7
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  CleanupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: limpeza
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: LimparCrawlerDaPratica
+                Effect: Allow
+                Action:
+                  - glue:GetCrawler
+                  - glue:StopCrawler
+                  - glue:DeleteCrawler
+                Resource: !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:crawler/workshop-lab-02-jdbc-banco"
+              - Sid: LimparConexaoDaPratica
+                Effect: Allow
+                Action: glue:DeleteConnection
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog"
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:connection/workshop-lab-02-jdbc-conexao"
+              - Sid: LimparCatalogo
+                Effect: Allow
+                Action:
+                  - glue:GetTables
+                  - glue:BatchDeleteTable
+                  - glue:DeleteTable
+                  - glue:GetPartitions
+                  - glue:BatchDeletePartition
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog"
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:database/${GlueDatabase}"
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:table/${GlueDatabase}/*"
+              - Sid: ListarInterfacesDeRede
+                Effect: Allow
+                Action: ec2:DescribeNetworkInterfaces
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              - Sid: ApagarInterfacesDoGlueNasSubnets
+                Effect: Allow
+                Action: ec2:DeleteNetworkInterface
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*"
+                Condition:
+                  ArnEquals:
+                    ec2:Subnet:
+                      - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:subnet/${SubnetA}"
+                      - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:subnet/${SubnetB}"
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              - Sid: Logs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${CleanupLogGroup.Arn}:*"
+              - Sid: LimparStreamsDoCrawler
+                Effect: Allow
+                Action:
+                  - logs:DescribeLogStreams
+                  - logs:DeleteLogStream
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws-glue/crawlers"
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws-glue/crawlers:log-stream:workshop-lab-02-jdbc-banco*"
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  CleanupFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: workshop-lab-02-jdbc-limpeza
+      Description: No delete, apaga o crawler, a conexao, as tabelas e as interfaces de rede do Glue da pratica JDBC
+      Runtime: python3.13
+      Architectures:
+        - arm64
+      Handler: index.handler
+      MemorySize: 128
+      Timeout: 900
+      Role: !GetAtt CleanupRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref CleanupLogGroup
+      Code:
+        ZipFile: |
+          import json, time, urllib.request
+          import boto3
+
+          glue = boto3.client("glue")
+          logs = boto3.client("logs")
+          ec2 = boto3.client("ec2")
+
+          def paginar(chamada, chave, **args):
+              token = None
+              while True:
+                  resp = chamada(**({**args, "NextToken": token} if token else args))
+                  yield from resp.get(chave, [])
+                  token = resp.get("NextToken")
+                  if not token:
+                      return
+
+          def apagar_crawler(nome):
+              try:
+                  estado = glue.get_crawler(Name=nome)["Crawler"]["State"]
+              except glue.exceptions.EntityNotFoundException:
+                  return
+              if estado == "RUNNING":
+                  try:
+                      glue.stop_crawler(Name=nome)
+                  except glue.exceptions.CrawlerStoppingException:
+                      pass
+              # Um crawler em execucao ou parando nao pode ser apagado: espera voltar a READY.
+              for _ in range(100):
+                  if glue.get_crawler(Name=nome)["Crawler"]["State"] == "READY":
+                      break
+                  time.sleep(5)
+              try:
+                  glue.delete_crawler(Name=nome)
+              except glue.exceptions.EntityNotFoundException:
+                  pass
+
+          def apagar_enis_do_glue(props, espera):
+              # O Glue solta as ENIs 5 a 8 minutos depois da ultima execucao do crawler e nao as apaga:
+              # espera cada uma ficar available e apaga so as desta role, nas subnets da stack.
+              role, fim = props["CrawlerRoleArn"].split("/")[-1], time.time() + espera
+              while True:
+                  enis = [e for e in paginar(ec2.describe_network_interfaces, "NetworkInterfaces", Filters=[
+                      {"Name": "subnet-id", "Values": props["SubnetIds"]},
+                      {"Name": "description", "Values": ["Attached to Glue using role*"]}]) if role in e["Description"]]
+                  pendentes = []
+                  for e in enis:
+                      if e["Status"] != "available":
+                          pendentes.append(e)
+                          continue
+                      try:
+                          ec2.delete_network_interface(NetworkInterfaceId=e["NetworkInterfaceId"])
+                      except Exception as exc:
+                          print(f"ENI {e['NetworkInterfaceId']}: {exc}")
+                          pendentes.append(e)
+                  enis = pendentes
+                  if not enis or time.time() >= fim:
+                      break
+                  time.sleep(15)
+              print("ENIs restantes:", [e["NetworkInterfaceId"] for e in enis])
+
+          def limpar(props, context):
+              apagar_crawler(props["Crawler"])
+              try:
+                  glue.delete_connection(ConnectionName=props["Connection"])
+              except glue.exceptions.EntityNotFoundException:
+                  pass
+              try:
+                  tabelas = [t["Name"] for t in paginar(glue.get_tables, "TableList", DatabaseName=props["Database"])]
+              except glue.exceptions.EntityNotFoundException:
+                  tabelas = []
+              for i in range(0, len(tabelas), 25):
+                  glue.batch_delete_table(DatabaseName=props["Database"], TablesToDelete=tabelas[i:i + 25])
+              # O grupo /aws-glue/crawlers e do Glue e compartilhado: so os streams deste crawler saem.
+              try:
+                  streams = list(paginar(logs.describe_log_streams, "logStreams",
+                                         logGroupName="/aws-glue/crawlers", logStreamNamePrefix=props["Crawler"]))
+              except logs.exceptions.ResourceNotFoundException:
+                  streams = []
+              for stream in streams:
+                  logs.delete_log_stream(logGroupName="/aws-glue/crawlers", logStreamName=stream["logStreamName"])
+              # Falha aqui so e registrada: nao pode travar a exclusao da stack.
+              try:
+                  espera = min(780, context.get_remaining_time_in_millis() / 1000 - 60)
+                  apagar_enis_do_glue(props, espera)
+              except Exception as exc:
+                  print(f"erro ao apagar ENIs do Glue: {type(exc).__name__}: {exc}")
+
+          def responder(event, context, status, motivo):
+              corpo = json.dumps({
+                  "Status": status, "Reason": f"{motivo} (log: {context.log_stream_name})"[:1000],
+                  "PhysicalResourceId": event.get("PhysicalResourceId") or "workshop-lab-02-jdbc-limpeza",
+                  "StackId": event["StackId"], "RequestId": event["RequestId"],
+                  "LogicalResourceId": event["LogicalResourceId"]}).encode()
+              req = urllib.request.Request(event["ResponseURL"], data=corpo, method="PUT",
+                                           headers={"Content-Type": "", "Content-Length": str(len(corpo))})
+              urllib.request.urlopen(req, timeout=30)
+
+          def handler(event, context):
+              try:
+                  if event["RequestType"] == "Delete":
+                      limpar(event["ResourceProperties"], context)
+                  responder(event, context, "SUCCESS", "ok")
+              except Exception as exc:
+                  print(f"erro: {type(exc).__name__}: {exc}")
+                  responder(event, context, "FAILED", f"{type(exc).__name__}: {exc}")
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+        - Key: Lab
+          Value: lab-02
+
+  # No delete roda antes do database, da subnet e do security group (depende deles).
+  LimpezaDoGlue:
+    Type: Custom::LimpezaDoGlue
+    DependsOn:
+      - CleanupLogGroup
+      - GlueSelfIngress
+      - Db
+    Properties:
+      ServiceToken: !GetAtt CleanupFunction.Arn
+      ServiceTimeout: 1000
+      Crawler: workshop-lab-02-jdbc-banco
+      Connection: workshop-lab-02-jdbc-conexao
+      Database: !Ref GlueDatabase
+      CrawlerRoleArn: !GetAtt CrawlerRole.Arn
+      SubnetIds:
+        - !Ref SubnetA
+        - !Ref SubnetB
+
+Outputs:
+  JdbcUrl:
+    Description: URL JDBC do banco (so alcancavel dentro da VPC)
+    Value: !Sub "jdbc:postgresql://${Db.Endpoint.Address}:${Db.Endpoint.Port}/anycompany"
+  SecretArn:
+    Description: Secret gerenciado pelo RDS com usuario e senha do banco
+    Value: !GetAtt Db.MasterUserSecret.SecretArn
+  SubnetId:
+    Description: Subnet da conexao do Glue
+    Value: !Ref SubnetA
+  AvailabilityZone:
+    Description: Zona de disponibilidade da subnet da conexao
+    Value: !GetAtt SubnetA.AvailabilityZone
+  GlueSecurityGroupId:
+    Description: Security group da conexao do Glue
+    Value: !Ref GlueSecurityGroup
+  CrawlerRoleArn:
+    Description: ARN da role que o crawler JDBC usa
+    Value: !GetAtt CrawlerRole.Arn
+  GlueDatabaseName:
+    Description: Database do Glue onde o crawler grava a tabela
+    Value: !Ref GlueDatabase
+  DbInstanceIdentifier:
+    Description: Identificador da instancia RDS
+    Value: !Ref Db
+  AuthMethod:
+    Description: Metodo de autenticacao que o servidor pediu na reconexao da funcao de carga
+    Value: !GetAtt DadosFicticios.AuthMethod
