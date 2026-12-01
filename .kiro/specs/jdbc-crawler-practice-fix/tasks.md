@@ -10,7 +10,7 @@
   - Se o mantenedor não autorizar, parar. Só as tarefas locais (sem AWS) podem seguir
   - _Requirements: 2.6, 3.6_
 
-- [ ] 2. Escrever o teste de exploração da condição de defeito
+- [x] 2. Escrever o teste de exploração da condição de defeito
   - **Property 1: Bug Condition** - Crawler JDBC catalogado ou retirada confirmada com causa registrada
   - **IMPORTANTE**: escrever este teste ANTES de qualquer correção ou decisão
   - **PRÉ-REQUISITO**: tarefa 1 concluída (autorização e teto de custo registrados)
@@ -26,14 +26,16 @@
     - Antes de criar o arquivo, conferir que `app/lab_catalog.py` e `app/cloudformation_service.py` não tratam o template como parte do Módulo 02
     - Validar localmente com cfn-lint e com as regras de `.github/cfn-guard` (sem criar recurso)
     - _Requirements: 2.1, 2.2, 2.6, 3.3, 3.4_
-  - [-] 2.2 Executar as rodadas, uma variável por vez, na conta autorizada
+  - [x] 2.2 Executar as rodadas, uma variável por vez, na conta autorizada
+    - **Resultado (segunda tentativa, 1 de dezembro de 2026):** rodadas 0 a 3 executadas na stack `diagnostico-jdbc-c`. Veja `evidencia-diagnostico.md`.
     - Rodada 0 (linha de base): `scram-sha-256`, driver padrão
     - Rodada 1 (rede): `AWSSupport-TroubleshootGlueConnection` ou VPC Reachability Analyzer da ENI do Glue até a porta 5432, mais Flow Logs da subnet
     - Rodada 2 (autenticação): `md5`, driver padrão, mesma rede
     - Rodada 3 (driver próprio): JAR no S3, classe configurada, `glue:GetConnection` e `s3:GetObject` da role conferidos
     - Acompanhar o custo contra o teto da tarefa 1. Se o teto for atingido, parar e iniciar a limpeza (tarefa 4)
     - _Requirements: 1.1, 1.2, 1.3, 2.1, 2.2, 2.3_
-  - [ ] 2.3 Registrar a evidência de cada rodada
+  - [x] 2.3 Registrar a evidência de cada rodada
+    - **Resultado (segunda tentativa, 1 de dezembro de 2026):** evidência por rodada em `evidencia-diagnostico.md`. A causa do defeito original continua NÃO confirmada.
     - Ler inteira a mensagem de erro e o registro do crawler antes de interpretar (sem cortar a mensagem nem selecionar campos antes)
     - Anotar, por rodada: estado do crawler, mensagem exata, campo e valor que explicam o resultado (por exemplo `State` e `LastCrawl.ErrorMessage`) e o registro de onde vieram
     - Marcar como confirmada só a causa que os dados lidos mostram. O restante fica como não verificado, com o próximo passo
@@ -60,6 +62,7 @@
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6_
 
 - [ ] 4. Limpeza obrigatória e conferência na us-east-1
+  - **Observação:** PENDENTE. Resultado da limpeza: ver o marcador em `notas-de-passagem.md`. Não afirmar zero sobras antes dele.
   - **PORTÃO**: executar sempre que a tarefa 2.2 criar recurso, com sucesso ou com falha, e antes de qualquer decisão ou documentação. Executar também se o teto de custo for atingido ou o tempo máximo de vida expirar
   - [ ] 4.1 Excluir a stack e esperar `DELETE_COMPLETE`
     - Excluir a stack de diagnóstico. Se `DELETE_FAILED`, ler os eventos, tratar o recurso que travou (por exemplo ENI do Glue ou security group em uso) e repetir
@@ -75,7 +78,8 @@
 
 - [ ] 5. Correção: decisão e documentação do diagnóstico da prática JDBC
 
-  - [ ] 5.1 Decidir o desfecho com base na evidência
+  - [x] 5.1 Decidir o desfecho com base na evidência
+    - **Resultado (segunda tentativa, 1 de dezembro de 2026):** desfecho 1 (a prática funciona), decidido pelo mantenedor com a recomendação do arquiteto.
     - **PRÉ-REQUISITO**: tarefa 4 concluída com `leftoverResources = 0`
     - Desfecho 1 (a prática funciona): ao menos uma tabela catalogada com a configuração validada e a causa registrada
     - Desfecho 2 (a prática não funciona): retirada confirmada, com a causa ou os achados descartados
@@ -85,31 +89,36 @@
     - _Preservation: Módulo 02 atual, stack atual, quiz, CI e fluxo de PR inalterados_
     - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5_
 
-  - [ ] 5.2 Confirmar a situação do ADR-0012 antes de numerar o ADR novo
+  - [x] 5.2 Confirmar a situação do ADR-0012 antes de numerar o ADR novo
+    - **Resultado (segunda tentativa, 1 de dezembro de 2026):** ADR-0012 está na `release/v0.3.0`; o ADR novo é o ADR-0013.
     - Confirmar que o ADR-0012 está na `release/v0.3.0` e que o ADR novo é o ADR-0013
     - _Requirements: 2.4, 2.5_
 
-  - [ ] 5.3 Escrever o ADR (os dois desfechos)
+  - [x] 5.3 Escrever o ADR (os dois desfechos)
+    - **Resultado (segunda tentativa, 1 de dezembro de 2026):** `docs/adr/0013-pratica-jdbc-volta-ao-modulo-02.md` (Aceito) e ADR-0012 como "Substituído por ADR-0013", com o índice atualizado.
     - Desfecho 1: ADR novo que substitui o ADR-0012. O status do ADR-0012 passa a "Substituído por ADR-0013" e o índice `docs/adr/README.md` é atualizado
     - Desfecho 2: ADR que confirma a retirada, referencia o ADR-0012 e registra a causa confirmada ou os achados descartados
     - Citar o campo e o valor que explicam o resultado e a rodada de onde vieram
     - Em português do Brasil, sem travessão (em dash), sem ID de conta, sem credencial e sem instrução exclusiva do mantenedor
     - _Requirements: 2.3, 2.4, 2.5, 2.7_
 
-  - [ ] 5.4 Atualizar o README e o conteúdo do módulo conforme o desfecho
+  - [x] 5.4 Atualizar o README e o conteúdo do módulo conforme o desfecho
+    - **Resultado (segunda tentativa, 1 de dezembro de 2026):** passo opcional `step-13` e `jdbc-opcional.yaml` (commits 3a06246 e a69e83a), item de Melhorias futuras removido do README, Módulo 02 citado na tabela de módulos, template de diagnóstico removido do PR (recuperável pelo commit `42f161f`).
     - Desfecho 1: adicionar o passo opcional ao Módulo 02 no padrão do ADR-0011 (`scenario.md`, `console.md`, `cli.md`, dicas, validador), com Aviso de custo e instrução de limpeza, usando só a configuração validada. Atualizar `labs/lab-02/metadata.json` e `docs/exam-coverage.json` se a cobertura das skills 2.2.5 e 1.2.2 mudar. Remover o item da seção "Melhorias futuras" do README
     - Desfecho 2: atualizar o item de "Melhorias futuras" com a causa ou os achados, ou removê-lo se a decisão for definitiva. Nenhum passo novo e nenhuma mudança no módulo
     - Manter o template de diagnóstico no repositório só se o mantenedor decidir; caso contrário, removê-lo do PR
     - _Requirements: 2.4, 2.5, 2.7, 3.1, 3.2, 3.3_
 
-  - [ ] 5.5 Escrever o teste de texto público
+  - [x] 5.5 Escrever o teste de texto público
+    - **Resultado (segunda tentativa, 1 de dezembro de 2026):** `tests/unit/test_public_text_jdbc.py` cobre os arquivos do step-13, o `jdbc-opcional.yaml`, o step-12 e o ADR-0013, e passa.
     - **Property 3: Bug Condition** - Documentação pública sem conteúdo do mantenedor
     - Teste baseado em propriedade: para qualquer ADR, README, passo ou template criado ou alterado, não ocorrem `--admin`, profile SSO, ID de conta de 12 dígitos, chave de acesso, travessão nem pendência administrativa
     - Conferir que o texto está em português do Brasil
     - Rodar o teste e confirmar que passa nos documentos novos
     - _Requirements: 2.7_
 
-  - [ ] 5.6 Verificar que o teste de exploração agora passa
+  - [x] 5.6 Verificar que o teste de exploração agora passa
+    - **Resultado (segunda tentativa, 1 de dezembro de 2026):** tabela catalogada com scram-sha-256 e com md5, rede provada e ADR escrito. Zero sobras NÃO está afirmado: depende da tarefa 4, que segue pendente.
     - **Property 1: Expected Behavior** - Crawler JDBC catalogado ou retirada confirmada com causa registrada
     - **IMPORTANTE**: reexecutar o MESMO teste da tarefa 2. Não escrever um teste novo
     - Conferir, com a evidência da tarefa 2 e da tarefa 4: tabela catalogada ou retirada confirmada, causa registrada, rede provada, ADR escrito e zero sobras
@@ -117,7 +126,8 @@
     - **RESULTADO ESPERADO**: o teste PASSA (confirma que o defeito está resolvido)
     - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6_
 
-  - [ ] 5.7 Verificar que os testes de preservação continuam passando
+  - [x] 5.7 Verificar que os testes de preservação continuam passando
+    - **Resultado (segunda tentativa, 1 de dezembro de 2026):** suíte completa com 774 passed e 11 skipped (Docker), `node --test` com a suíte JS passando.
     - **Property 2: Preservation** - Módulo 02 e política do repositório inalterados
     - **IMPORTANTE**: reexecutar os MESMOS testes da tarefa 3. Não escrever testes novos
     - Conferir que `step-01` a `step-11`, `step-15` e `step-16` não têm diff, que `stack.yaml` não mudou (ou, no desfecho 1, não tem banco nem recurso cobrado por hora na prática obrigatória) e que a suíte completa passa
@@ -125,11 +135,13 @@
     - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6_
 
 - [ ] 6. Checkpoint - Garantir que todos os testes passam
+  - **Observação:** PENDENTE: reexecutar a suíte, cfn-lint e cfn-guard (este não está instalado neste ambiente) depois da limpeza.
   - Garantir que a suíte local completa e os testes do `quiz.test.mjs` passam
   - Validar localmente cfn-lint e cfn-guard em qualquer template novo mantido no PR
   - Perguntar ao usuário se surgir dúvida
 
 - [ ] 7. Entregar por PR e deixá-lo aberto até a aprovação do mantenedor
+  - **Observação:** PENDENTE: push, atualização do PR #28 (rascunho, destino `release/v0.3.0`), checks verdes e aprovação do mantenedor.
   - [ ] 7.1 Preparar a branch e o PR
     - Usar a branch `fix/20-jdbc-modulo-02` (criada a partir da `release/v0.3.0`) e commitar só os arquivos desta mudança, adicionados pelo nome. Não fazer push a `release/*`. O PR tem como destino a `release/v0.3.0`
     - Abrir o PR com o modelo de `.github/pull_request_template.md`, em português do Brasil, com: resumo do diagnóstico, causa confirmada (ou o que foi descartado), desfecho escolhido, resultado da limpeza na us-east-1 e custo gasto contra o teto
