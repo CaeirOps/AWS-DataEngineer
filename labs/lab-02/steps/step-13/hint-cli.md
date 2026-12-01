@@ -1,5 +1,6 @@
 - Confira as variáveis com `echo "$JDBC_URL" "$SECRET_ARN" "$SUBNET_ID" "$GLUE_SG" "$CRAWLER_ROLE" "$GLUE_DB"`. Se alguma estiver vazia, rode de novo o bloco das saídas da stack, com a stack em `CREATE_COMPLETE`.
 - `AlreadyExistsException`: a conexão ou o crawler já existe. Para corrigir a conexão, use `aws glue update-connection --name "$CONN" --connection-input ...` com o mesmo JSON, ou apague com `aws glue delete-connection --connection-name "$CONN"` e crie de novo.
 - Para trocar o alvo do crawler: `aws glue update-crawler --name "$CRAWLER" --targets "{\"JdbcTargets\": [{\"ConnectionName\": \"$CONN\", \"Path\": \"anycompany/public/%\"}]}"`.
-- Status `FAILED`: veja `aws glue get-crawler --name "$CRAWLER" --query Crawler.LastCrawl.ErrorMessage`.
+- Status `FAILED`: leia a mensagem inteira com `aws glue get-crawler --name "$CRAWLER" --query Crawler.LastCrawl.ErrorMessage --output text` e compare com a seção **Erros comuns**.
+- `Unable to retrieve jdbc connection`: o nome da conexão não é exatamente `workshop-lab-02-jdbc-conexao`, e a role do crawler só pode ler essa conexão.
 - A versão do PostgreSQL pode não existir mais na Region. Liste as versões 16 com `aws rds describe-db-engine-versions --engine postgres --query "DBEngineVersions[?starts_with(EngineVersion, '16.')].EngineVersion" --output text` e crie a stack de novo com `--parameters ParameterKey=PostgresVersion,ParameterValue=<versão>`.

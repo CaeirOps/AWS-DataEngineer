@@ -14,6 +14,10 @@ Esta prática é **opcional**: ela não bloqueia a conclusão do módulo e usa u
 | Role do IAM | a da saída `CrawlerRoleArn` da stack |
 | Agenda | Sob demanda |
 
+> [!WARNING] Os nomes da conexão e do crawler precisam ser exatamente `workshop-lab-02-jdbc-conexao` e `workshop-lab-02-jdbc-banco`. A role do crawler tem privilégio mínimo e só pode ler a conexão `workshop-lab-02-jdbc-conexao`. Com outro nome, o crawler não consegue ler a conexão e o validador não encontra os recursos.
+
+**Tempo esperado:** a criação da stack leva cerca de 12 minutos e a execução do crawler, cerca de 5 minutos.
+
 ## O que a stack cria
 
 - Uma VPC isolada, sem internet gateway e sem NAT gateway, com duas subnets privadas.
