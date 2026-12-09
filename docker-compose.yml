@@ -79,6 +79,16 @@ services:
     depends_on:
       workshop:
         condition: service_healthy
+    healthcheck:
+      # Sem healthcheck, "--wait" dava o gateway como pronto assim que o
+      # processo iniciava, antes de o Squid abrir as portas. Abre uma conexao
+      # TCP nas duas portas (proxy de saida 3128 e entrada do browser 8080)
+      # com o bash da imagem; nao envia requisicao nem afrouxa a allowlist.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3128 && exec 4<>/dev/tcp/127.0.0.1/8080"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
     networks:
       - workshop-internal
       - egress
