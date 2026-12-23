@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" width="760" height="300" role="img" aria-labelledby="t d">
+  <title id="t">Bytes lidos por formato e por filtro de partição, nos pedidos do módulo</title>
+  <desc id="d">Gráfico de barras com quatro consultas sobre os pedidos do módulo. CSV sem filtro lê 3,4 MB. CSV com filtro em dt lê 1,1 MB. Parquet sem filtro lê 59 KB. Parquet com filtro em dt lê 20 KB.</desc>
+  <style>
+    .h{font:bold 14px sans-serif;fill:#16191F}
+    .t{font:13px sans-serif;fill:#16191F}
+    .n{font:12px sans-serif;fill:#5F6B7A}
+  </style>
+  <text x="10" y="22" class="h">Bytes lidos por consulta (SELECT sum(valor), 3 dias de pedidos)</text>
+  <text x="230" y="64" text-anchor="end" class="t">CSV, sem filtro</text>
+  <rect x="240" y="46" width="440" height="26" fill="#E8590C"/>
+  <text x="690" y="64" class="t">3,4 MB</text>
+  <text x="230" y="114" text-anchor="end" class="t">CSV, WHERE dt = ...</text>
+  <rect x="240" y="96" width="147" height="26" fill="#F59F00"/>
+  <text x="397" y="114" class="t">1,1 MB</text>
+  <text x="230" y="164" text-anchor="end" class="t">Parquet, sem filtro</text>
+  <rect x="240" y="146" width="8" height="26" fill="#2ECC71"/>
+  <text x="258" y="164" class="t">59 KB</text>
+  <text x="230" y="214" text-anchor="end" class="t">Parquet, WHERE dt = ...</text>
+  <rect x="240" y="196" width="3" height="26" fill="#2ECC71"/>
+  <text x="253" y="214" class="t">20 KB</text>
+  <line x1="240" y1="38" x2="240" y2="232" stroke="#5F6B7A" stroke-width="1"/>
+  <text x="10" y="262" class="n">Cada consulta lê a coluna valor. O filtro em dt poda as partições, e o Parquet lê só a coluna pedida.</text>
+  <text x="10" y="282" class="n">O Athena cobra no mínimo 10 MB por consulta: em dados pequenos, a diferença aparece nos bytes lidos, e não na cobrança.</text>
+</svg>

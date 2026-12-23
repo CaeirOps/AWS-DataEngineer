@@ -1,0 +1,4 @@
+- Para a validação, a média móvel e o pivot precisam ser consultas à **view** `vw_vendas_diarias`, e não à tabela.
+- A média móvel precisa de `OVER (... ROWS BETWEEN ...)`, e o pivot, de `FILTER (WHERE ...)` ou `CASE WHEN`, com `GROUP BY dt`.
+- Erro `COLUMN_NOT_FOUND ... cannot be resolved` em `receita`: a view precisa chamar a soma de `receita`. Recrie-a com `CREATE OR REPLACE VIEW`.
+- Os pedidos cancelados precisam ficar fora da view: `WHERE status <> 'cancelado'`.

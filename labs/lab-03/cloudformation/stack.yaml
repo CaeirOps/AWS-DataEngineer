@@ -1,0 +1,463 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Workshop AWS Data Engineer, Modulo 03 (Athena e SQL analitico). Cria o bucket
+  com os pedidos ficticios da AnyCompany em CSV particionado, o database vazio do
+  Glue Data Catalog, o workgroup do Athena com limite de dados por consulta, o
+  workgroup Spark e a role do notebook. O aluno cria tabelas, views e consultas;
+  a funcao de preparacao os remove no teardown, junto com o conteudo do bucket.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    why: >-
+      Ambiente efemero de aprendizado. O aluno consulta o data lake com SQL no
+      Athena, compara custo entre CSV e Parquet e usa um notebook Spark. A stack
+      entrega so o ponto de partida seguro.
+    must:
+      - Os nomes seguem workshop-lab-03-* porque os validadores e as instrucoes de CLI os calculam a partir da conta e da Region.
+      - O database usa underscores (workshop_lab_03_anycompany), porque o Athena exige nomes sem hifen no SQL.
+      - Tabelas, views, consultas e sessoes criadas pelo aluno nao pertencem a stack; a funcao de preparacao e a exclusao recursiva do workgroup as apagam no delete.
+Resources:
+  # ------------------------------------------------------------------ Bucket
+  DadosBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Dados ficticios da AnyCompany, resultados das consultas do Athena e tabelas criadas com CTAS.
+        must:
+          - DeletionPolicy Delete, porque o teardown do workshop precisa remover o bucket.
+    Properties:
+      BucketName: !Sub "${AWS::StackName}-dados-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+  DadosBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DadosBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: NegarSemTLS
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt DadosBucket.Arn
+              - !Sub "${DadosBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+  # ---------------------------------------------------------------- Database
+  Database:
+    Type: AWS::Glue::Database
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Database vazio onde o aluno cria as tabelas e as views.
+        must:
+          - O teardown apaga as tabelas e as views do database antes de a stack remove-lo.
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: workshop_lab_03_anycompany
+        Description: Dados analiticos da AnyCompany (workshop, dados ficticios)
+  # ------------------------------------------------------------- Workgroups
+  WorkGroupSql:
+    Type: AWS::Athena::WorkGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Workgroup do modulo, que mostra como limitar custo e padronizar o local dos resultados.
+        must:
+          - EnforceWorkGroupConfiguration true, para o aluno nao gravar resultados fora do bucket do modulo.
+          - RecursiveDeleteOption true, para o delete remover o historico e as consultas salvas pelo aluno.
+          - Com o local de resultados imposto, o CTAS grava a tabela em resultados/tables/<id>/ (external_location e recusado).
+    Properties:
+      Name: !Sub "${AWS::StackName}"
+      Description: Workgroup do Modulo 03 do workshop
+      RecursiveDeleteOption: true
+      State: ENABLED
+      WorkGroupConfiguration:
+        EnforceWorkGroupConfiguration: true
+        PublishCloudWatchMetricsEnabled: true
+        RequesterPaysEnabled: false
+        BytesScannedCutoffPerQuery: 10485760
+        EngineVersion:
+          SelectedEngineVersion: Athena engine version 3
+        ResultConfiguration:
+          OutputLocation: !Sub "s3://${DadosBucket}/resultados/"
+          EncryptionConfiguration:
+            EncryptionOption: SSE_S3
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+  WorkGroupSpark:
+    Type: AWS::Athena::WorkGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Workgroup com Apache Spark, usado so na pratica opcional do notebook.
+        must:
+          - Sem sessao aberta, o workgroup nao gera custo; as sessoes cobram por DPU-hora.
+          - As sessoes sao encerradas pela funcao de preparacao antes de o workgroup ser removido.
+    Properties:
+      Name: !Sub "${AWS::StackName}-spark"
+      Description: Workgroup Apache Spark do Modulo 03 do workshop
+      RecursiveDeleteOption: true
+      State: ENABLED
+      WorkGroupConfiguration:
+        PublishCloudWatchMetricsEnabled: true
+        ExecutionRole: !GetAtt SparkRole.Arn
+        EngineVersion:
+          SelectedEngineVersion: PySpark engine version 3
+        ResultConfiguration:
+          OutputLocation: !Sub "s3://${DadosBucket}/spark-resultados/"
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+  # -------------------------------------------------------------- Role Spark
+  SparkRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Role que as sessoes Spark do Athena assumem, com privilegio minimo.
+        must:
+          - Le so o bucket de dados e grava so em spark-resultados/.
+          - Le so o database do modulo no Glue, sem criar nem apagar tabelas.
+    Properties:
+      RoleName: !Sub "${AWS::StackName}-spark-${AWS::Region}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: athena.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:athena:${AWS::Region}:${AWS::AccountId}:workgroup/${AWS::StackName}-spark"
+      Policies:
+        - PolicyName: spark
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: LerDados
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt DadosBucket.Arn
+                  - !Sub "${DadosBucket.Arn}/*"
+              - Sid: GravarResultadosSpark
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub "${DadosBucket.Arn}/spark-resultados/*"
+              - Sid: SessaoSpark
+                Effect: Allow
+                Action:
+                  - athena:GetWorkGroup
+                  - athena:CreatePresignedNotebookUrl
+                  - athena:TerminateSession
+                  - athena:GetSession
+                  - athena:GetSessionStatus
+                  - athena:ListSessions
+                  - athena:StartCalculationExecution
+                  - athena:GetCalculationExecutionCode
+                  - athena:StopCalculationExecution
+                  - athena:ListCalculationExecutions
+                  - athena:GetCalculationExecution
+                  - athena:GetCalculationExecutionStatus
+                  - athena:ListExecutors
+                  - athena:ExportNotebook
+                  - athena:UpdateNotebook
+                Resource: !Sub "arn:${AWS::Partition}:athena:${AWS::Region}:${AWS::AccountId}:workgroup/${AWS::StackName}-spark"
+              - Sid: CatalogoSomenteLeitura
+                Effect: Allow
+                Action:
+                  - glue:GetDatabase
+                  - glue:GetDatabases
+                  - glue:GetTable
+                  - glue:GetTables
+                  - glue:GetPartition
+                  - glue:GetPartitions
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog"
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:database/${Database}"
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:database/default"
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:table/${Database}/*"
+              - Sid: LogsDoSpark
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:DescribeLogStreams
+                  - logs:CreateLogGroup
+                  - logs:PutLogEvents
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws-athena:*"
+                  - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws-athena*:log-stream:*"
+              - Sid: ListarGruposDeLog
+                Effect: Allow
+                Action: logs:DescribeLogGroups
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:*"
+              - Sid: MetricasDoSpark
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: AmazonAthenaForApacheSpark
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+  # ------------------------------------------- Funcao de preparacao e limpeza
+  PreparacaoLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-preparacao"
+      RetentionInDays: 7
+  PreparacaoRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Grava os dados ficticios na criacao e limpa bucket, catalogo e sessoes Spark no delete.
+        must:
+          - Politicas inline, para continuarem existindo enquanto o custom resource e excluido.
+          - So mexe no bucket do modulo, no database do modulo e no workgroup Spark do modulo.
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: preparacao
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: GravarDados
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "${DadosBucket.Arn}/*"
+              - Sid: ListarParaEsvaziar
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:ListBucketVersions
+                Resource: !GetAtt DadosBucket.Arn
+              - Sid: ApagarObjetos
+                Effect: Allow
+                Action:
+                  - s3:DeleteObject
+                  - s3:DeleteObjectVersion
+                Resource: !Sub "${DadosBucket.Arn}/*"
+              - Sid: LimparCatalogo
+                Effect: Allow
+                Action:
+                  - glue:GetTables
+                  - glue:DeleteTable
+                  - glue:BatchDeleteTable
+                  - glue:GetPartitions
+                  - glue:BatchDeletePartition
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog"
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:database/${Database}"
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:table/${Database}/*"
+              - Sid: LimparSessoesSpark
+                Effect: Allow
+                Action:
+                  - athena:ListSessions
+                  - athena:GetSession
+                  - athena:TerminateSession
+                  - athena:ListNotebookMetadata
+                  - athena:DeleteNotebook
+                Resource: !Sub "arn:${AWS::Partition}:athena:${AWS::Region}:${AWS::AccountId}:workgroup/${AWS::StackName}-spark"
+              - Sid: LimparLogsDoSpark
+                Effect: Allow
+                Action: logs:DeleteLogGroup
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws-athena/${AWS::StackName}-spark:*"
+              - Sid: Logs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${PreparacaoLogGroup.Arn}"
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+  PreparacaoFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-preparacao"
+      Description: Dados ficticios na criacao; limpa bucket, catalogo e sessoes Spark no delete
+      Runtime: python3.13
+      Architectures:
+        - arm64
+      Handler: index.handler
+      MemorySize: 256
+      Timeout: 300
+      Role: !GetAtt PreparacaoRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref PreparacaoLogGroup
+      Code:
+        ZipFile: |
+          import json, time, urllib.request
+          import boto3
+          s3 = boto3.client("s3")
+          glue = boto3.client("glue")
+          athena = boto3.client("athena")
+          logs = boto3.client("logs")
+          DATAS = ["2026-03-08", "2026-03-09", "2026-03-10"]
+          LOJAS = ["04", "09", "17", "23"]
+          LINHAS_POR_DIA = 30000
+          def pedidos_csv(n):
+              # A data fica so no nome da pasta (dt=): repetir a coluna no arquivo
+              # duplicaria o nome da particao no catalogo.
+              # Problemas de qualidade de proposito, para o step de limpeza com SQL:
+              # valor vazio a cada 400 linhas e id repetido a cada 977 linhas.
+              linhas = ["id_pedido,id_loja,id_cliente,valor,status,quantidade"]
+              ultimo = ""
+              for i in range(1, LINHAS_POR_DIA + 1):
+                  id_pedido = f"{n}{i:05d}"
+                  if i % 977 == 0:
+                      id_pedido = ultimo
+                  ultimo = id_pedido
+                  valor = "" if i % 400 == 0 else f"{19.9 + (i * 7.35 + n * 3.1) % 180:.2f}"
+                  status = "cancelado" if i % 7 == 0 else ("pendente" if i % 11 == 0 else "pago")
+                  cliente = f"cliente-{1000 + (i * 37 + n) % 500:04d}"
+                  linhas.append(f"{id_pedido},{LOJAS[i % 4]},{cliente},{valor},{status},{1 + i % 4}")
+              return "\n".join(linhas) + "\n"
+          def preparar(bucket):
+              for n, dia in enumerate(DATAS, start=1):
+                  s3.put_object(Bucket=bucket, Key=f"pedidos/dt={dia}/pedidos-{dia}.csv",
+                                Body=pedidos_csv(n).encode("utf-8"), ContentType="text/csv")
+          def esvaziar(bucket):
+              while True:
+                  try:
+                      page = s3.list_object_versions(Bucket=bucket, MaxKeys=1000)
+                  except s3.exceptions.NoSuchBucket:
+                      return
+                  itens = [{"Key": v["Key"], "VersionId": v["VersionId"]}
+                           for v in page.get("Versions", []) + page.get("DeleteMarkers", [])]
+                  if not itens:
+                      return
+                  s3.delete_objects(Bucket=bucket, Delete={"Objects": itens, "Quiet": True})
+          def paginar(chamada, chave, **args):
+              token = None
+              while True:
+                  resp = chamada(**({**args, "NextToken": token} if token else args))
+                  yield from resp.get(chave, [])
+                  token = resp.get("NextToken")
+                  if not token:
+                      return
+          def limpar_catalogo(database):
+              try:
+                  tabelas = [t["Name"] for t in paginar(glue.get_tables, "TableList", DatabaseName=database)]
+              except glue.exceptions.EntityNotFoundException:
+                  tabelas = []
+              for i in range(0, len(tabelas), 25):
+                  glue.batch_delete_table(DatabaseName=database, TablesToDelete=tabelas[i:i + 25])
+          def encerrar_sessoes(workgroup):
+              try:
+                  sessoes = list(paginar(athena.list_sessions, "Sessions", WorkGroup=workgroup))
+              except athena.exceptions.InvalidRequestException:
+                  return
+              ativas = [s["SessionId"] for s in sessoes
+                        if s["Status"]["State"] not in ("TERMINATED", "TERMINATING", "FAILED")]
+              for sid in ativas:
+                  athena.terminate_session(SessionId=sid)
+              for _ in range(30):
+                  restantes = [s for s in paginar(athena.list_sessions, "Sessions", WorkGroup=workgroup)
+                               if s["Status"]["State"] not in ("TERMINATED", "FAILED")]
+                  if not restantes:
+                      break
+                  time.sleep(5)
+              for nb in list(paginar(athena.list_notebook_metadata, "NotebookMetadataList", WorkGroup=workgroup)):
+                  athena.delete_notebook(NotebookId=nb["NotebookId"])
+              # O Athena cria este grupo de logs na primeira sessao do workgroup Spark.
+              try:
+                  logs.delete_log_group(logGroupName=f"/aws-athena/{workgroup}")
+              except logs.exceptions.ResourceNotFoundException:
+                  pass
+          def responder(event, context, status, motivo):
+              corpo = json.dumps({
+                  "Status": status, "Reason": f"{motivo} (log: {context.log_stream_name})"[:1000],
+                  "PhysicalResourceId": event.get("PhysicalResourceId") or "workshop-lab-03-dados",
+                  "StackId": event["StackId"], "RequestId": event["RequestId"],
+                  "LogicalResourceId": event["LogicalResourceId"]}).encode()
+              req = urllib.request.Request(event["ResponseURL"], data=corpo, method="PUT",
+                                           headers={"Content-Type": "", "Content-Length": str(len(corpo))})
+              urllib.request.urlopen(req, timeout=30)
+          def handler(event, context):
+              props = event["ResourceProperties"]
+              try:
+                  if event["RequestType"] == "Create":
+                      preparar(props["Bucket"])
+                  elif event["RequestType"] == "Delete":
+                      encerrar_sessoes(props["WorkGroupSpark"])
+                      limpar_catalogo(props["Database"])
+                      esvaziar(props["Bucket"])
+                  responder(event, context, "SUCCESS", "ok")
+              except Exception as exc:
+                  print(f"erro: {type(exc).__name__}: {exc}")
+                  responder(event, context, "FAILED", f"{type(exc).__name__}: {exc}")
+      Tags:
+        - Key: Project
+          Value: aws-data-engineer-workshop
+  DadosFicticios:
+    Type: Custom::DadosFicticios
+    DependsOn:
+      - PreparacaoLogGroup
+      - DadosBucketPolicy
+      - WorkGroupSql
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: >-
+          Na criacao grava os dados ficticios. No delete roda antes do bucket, do
+          database e dos workgroups (depende deles): encerra as sessoes Spark,
+          apaga tabelas e views e esvazia o bucket.
+    Properties:
+      ServiceToken: !GetAtt PreparacaoFunction.Arn
+      ServiceTimeout: 300
+      Bucket: !Ref DadosBucket
+      Database: !Ref Database
+      WorkGroupSpark: !Ref WorkGroupSpark
+Outputs:
+  Bucket:
+    Description: Bucket com os dados da AnyCompany
+    Value: !Ref DadosBucket
+  Database:
+    Description: Database do Glue Data Catalog
+    Value: !Ref Database
+  WorkGroup:
+    Description: Workgroup do Athena para as consultas SQL
+    Value: !Ref WorkGroupSql
+  WorkGroupSpark:
+    Description: Workgroup Apache Spark do Athena para o notebook opcional
+    Value: !Ref WorkGroupSpark
+  SparkRoleArn:
+    Description: ARN da role das sessoes Spark
+    Value: !GetAtt SparkRole.Arn

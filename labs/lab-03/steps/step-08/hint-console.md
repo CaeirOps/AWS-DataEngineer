@@ -1,0 +1,4 @@
+- Copie o arquivo **antes** de consultar. Uma pasta vazia não gera linhas.
+- O nome da pasta é exatamente `dt=2026-03-11`, no prefixo `pedidos/`.
+- A consulta em `pedidos_proj` não mostra o dia novo: confira `projection.dt.range` (`2026-03-01,NOW`) e o `storage.location.template`, que termina em `dt=${dt}/`.
+- A tabela `pedidos_proj` aparece sem linhas: confira `projection.enabled` igual a `'true'` e o `LOCATION` com `/pedidos/`.

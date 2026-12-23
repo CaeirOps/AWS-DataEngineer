@@ -1,0 +1,4 @@
+- `HIVE_COLUMN_ORDER_MISMATCH: Partition keys must be the last columns`: no `SELECT` do CTAS, a coluna `dt` precisa ser a **última**.
+- `TABLE_ALREADY_EXISTS`: já há uma tabela `pedidos_parquet`. Apague-a com `DROP TABLE pedidos_parquet` e rode o CTAS de novo.
+- A consulta 4 leu quase o mesmo que a 3: confira se o filtro é `WHERE dt = '2026-03-10'`, na coluna de partição.
+- Consulta cancelada com `Bytes scanned limit was exceeded`: ela leu mais de 10 MB. Evite `SELECT *` sem filtro.
